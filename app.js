@@ -1,6 +1,6 @@
 'use strict';
 /* ট্রান্সপোর্ট বিল — অফলাইন অ্যাপ। ডাটা থাকে ফোনে (IndexedDB), নেট এলে মালিকের Google-এ সিঙ্ক হয়। */
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const $ = s => document.querySelector(s);
 const BN = '০১২৩৪৫৬৭৮৯';
 const bn = s => String(s).replace(/\d/g, d => BN[d]);
@@ -66,6 +66,28 @@ function settlementsOf(vk) { return live('settlements').filter(s => s.vk === vk)
 function carryOf(vk) { const ss = settlementsOf(vk); return ss.length ? num(ss[ss.length - 1].carry) : 0; }
 function nextNo(store) { let m = 0; live(store).forEach(r => { if (r.no > m) m = r.no; }); return m + 1; }
 function statusOf(amount) { return amount > 0.5 ? { cls: 'r', text: 'দিতে বাকি', blink: true } : amount < -0.5 ? { cls: 'r', text: 'বেশি দেওয়া', blink: true } : { cls: 'g', text: 'সব মিটে গেছে', blink: false }; }
+/* ---------- যাচাই নম্বর ---------- */
+const VC_ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+function vcOf(id) { // বিলের id থেকে স্থায়ী যাচাই নম্বর — সব ফোনে একই আসে
+  let h1 = 0x811c9dc5, h2 = 0x01000193; const str = String(id);
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = Math.imul(h2 + c, 2246822519) >>> 0; h2 = (h2 ^ (h2 >>> 13)) >>> 0; }
+  let out = ''; for (let i = 0; i < 4; i++) { out += VC_ABC[h1 % 31]; h1 = Math.floor(h1 / 31); } for (let i = 0; i < 4; i++) { out += VC_ABC[h2 % 31]; h2 = Math.floor(h2 / 31); }
+  return out;
+}
+const vcFmt = c => 'TB-' + c.slice(0, 4) + '-' + c.slice(4);
+const vcNorm = s => toEn(s).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^TB/, '');
+const amtKey = (kind, r) => kind === 'trip' ? String(Math.round(net(r))) : [r.total, r.paid, r.carry].map(x => Math.round(num(x))).join('-');
+const verifyUrl = (kind, r) => location.origin + location.pathname + '#verify=' + vcFmt(vcOf(r.id)) + '&a=' + amtKey(kind, r);
+function qrImg(kind, r) {
+  try { const q = qrcode(0, 'M'); q.addData(verifyUrl(kind, r)); q.make(); return `<img src="${q.createDataURL(3, 0)}" style="width:78px;height:78px;image-rendering:pixelated" alt="">`; } catch (e) { return ''; }
+}
+function vcStrip(kind, r) {
+  return `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;width:max-content">${qrImg(kind, r)}<div style="font-size:10px;color:#4a5260;letter-spacing:.5px">${vcFmt(vcOf(r.id))}</div></div>`;
+}
+const STAMP = t => `<div style="transform:rotate(-12deg);border:4px solid #1d8a4a;color:#1d8a4a;border-radius:10px;padding:4px 16px;font-size:${t.length > 10 ? 20 : 30}px;font-weight:700;opacity:.85;white-space:nowrap;margin:18px 0 0 18px">${t}</div>`;
+function tripSettlement(t) { return live('settlements').find(s => (s.tripIds || []).includes(t.id)) || null; }
+function laterSettlement(s) { const ss = settlementsOf(s.vk); const i = ss.findIndex(x => x.id === s.id); return i >= 0 && i < ss.length - 1 ? ss[ss.length - 1] : null; }
+
 function vehicleLabel(vk) { const v = S.vehicles.get(vk); return v ? v.number : vk; }
 
 /* ---------- ছোট সাহায্যকারী ---------- */
@@ -99,7 +121,7 @@ function headHTML() { const h = heading(); return `<div class="ph"><div class="p
 const SIG = `<div class="sig"><div>গাড়ির মালিকের সই</div><div>কোম্পানির পক্ষে সই</div></div>`;
 function tripPdfPages(t) {
   const n = net(t);
-  return [`<div class="pg">${headHTML()}
+  return [`<div class="pg" style="position:relative">${headHTML()}
 <div style="display:flex;justify-content:space-between;font-size:14px"><div><b>বিল নং:</b> ${bn(t.no)}</div><div><b>তারিখ:</b> ${fmtD(t.date)}</div></div>
 <table><tbody>
 <tr><td style="width:45%;color:#4a5260">গাড়ির নম্বর</td><td style="font-weight:600">${esc(t.vehicle)}</td></tr>
@@ -113,7 +135,8 @@ ${t.vOwner ? `<tr><td style="color:#4a5260">গাড়ির মালিক</
 <tr><td>শর্টেজের পেনাল্টি (বাদ)</td><td class="r">− ${rs(t.penalty)}</td></tr>
 <tr style="background:#eef2f7"><td style="font-weight:700;font-size:16px;border-bottom:none">বাকি পাওনা</td><td class="r" style="font-weight:700;font-size:16px;border-bottom:none">${rs(n)}</td></tr>
 </tbody></table>
-<div style="font-size:13px;color:#4a5260">কথায়: ${n < 0 ? 'ঋণাত্মক ' : ''}${words(n)} টাকা মাত্র</div>
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div style="font-size:13px;color:#4a5260">কথায়: ${n < 0 ? 'ঋণাত্মক ' : ''}${words(n)} টাকা মাত্র</div>${(() => { const s = tripSettlement(t); return s ? STAMP('একসঙ্গে বিল নং ' + bn(s.no) + '-এ ধরা') : ''; })()}</div>
+${vcStrip('trip', t)}
 ${SIG}</div>`];
 }
 function settlePdfPages(s) {
@@ -133,14 +156,17 @@ ${prev ? `<div style="display:flex;justify-content:space-between"><span>${prev >
   const veh = `<div style="display:flex;justify-content:space-between;font-size:13px"><div><b>গাড়ি:</b> ${esc(s.vehicle)}${s.vOwner ? ' (' + esc(s.vOwner) + ')' : ''}</div><div><b>বিল নং:</b> ${bn(s.no)} · <b>তারিখ:</b> ${fmtD(s.date)}</div></div>`;
   const period = `<div style="font-size:13px;background:#f5f3ee;padding:6px 10px;border-radius:6px">${s.from ? `<b>সময়:</b> ${fmtD(s.from)} থেকে ${fmtD(s.to)} · ` : ''}মোট ${bn(trips.length)}টা ভাড়া</div>`;
   // পাতা ভাগ: প্রথম পাতায় ১৬টা, পরের পাতায় ২৪টা লাইন; শেষে হিসাবের জন্য জায়গা লাগে
+  const paidStamp = num(s.carry) <= 0.5 ? STAMP('পরিশোধিত') : '';
+  const tail = vcStrip('settle', s) + SIG;
+  const sumRow = `<div style="display:flex;justify-content:space-between;align-items:flex-start">${paidStamp || '<div></div>'}${summary}</div>`;
   const pages = []; let i = 0, first = true;
   const all = rows.concat([totRow]);
-  if (!trips.length) { pages.push(`<div class="pg">${headHTML()}${veh}${period}${summary}${SIG}</div>`); return pages; }
+  if (!trips.length) { pages.push(`<div class="pg">${headHTML()}${veh}${period}${sumRow}${tail}</div>`); return pages; }
   while (i < all.length) {
-    const cap = first ? 16 : 24; const chunk = all.slice(i, i + cap); i += cap;
+    const cap = first ? 13 : 20; const chunk = all.slice(i, i + cap); i += cap;
     const last = i >= all.length; const roomForSum = chunk.length <= cap - 7;
-    pages.push(`<div class="pg">${first ? headHTML() + veh + period : `<div style="font-size:13px;color:#5d6470">${esc(s.vehicle)} · বিল নং ${bn(s.no)} · পরের পাতা</div>`}<table class="t">${thead}<tbody>${chunk.join('')}</tbody></table>${last && roomForSum ? summary + SIG : ''}</div>`);
-    if (last && !roomForSum) pages.push(`<div class="pg"><div style="font-size:13px;color:#5d6470">${esc(s.vehicle)} · বিল নং ${bn(s.no)}</div>${summary}${SIG}</div>`);
+    pages.push(`<div class="pg" style="position:relative">${first ? headHTML() + veh + period : `<div style="font-size:13px;color:#5d6470">${esc(s.vehicle)} · বিল নং ${bn(s.no)} · পরের পাতা</div>`}<table class="t">${thead}<tbody>${chunk.join('')}</tbody></table>${last && roomForSum ? sumRow + tail : ''}</div>`);
+    if (last && !roomForSum) pages.push(`<div class="pg" style="position:relative"><div style="font-size:13px;color:#5d6470">${esc(s.vehicle)} · বিল নং ${bn(s.no)}</div>${sumRow}${tail}</div>`);
     first = false;
   }
   return pages;
@@ -258,9 +284,13 @@ let curRoute = '';
 function refreshView() { if (/^(home|ledger|trip|bill)/.test(curRoute) || curRoute === '') route(); else if (/^settings/.test(curRoute)) loadDevices(); }
 function nav(n) { document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.n === n)); }
 function route() {
+  const vm = location.hash.match(/^#verify=([^&]+)(?:&a=([\d-]+))?/);
+  if (vm) { history.replaceState(null, '', location.pathname + '#verify?c=' + encodeURIComponent(decodeURIComponent(vm[1])) + (vm[2] ? '&a=' + vm[2] : '')); }
   const h = location.hash.slice(1) || 'home'; curRoute = h;
   const [path, qs] = h.split('?'); const [p0, p1] = path.split('/'); const q = new URLSearchParams(qs || '');
+  if (p0 !== 'verify') stopScan();
   $('#coName').textContent = heading().company; fillLists(); updSync();
+  if (!cfg.name && p0 === 'verify') { setTitle('বিল যাচাই'); $('#nav').style.display = 'none'; view().innerHTML = '<div class="center card warn"><div style="font-size:18px;font-weight:700">এই বিল যাচাই করা যায় শুধু ট্রান্সপোর্ট মালিকের অ্যাপে</div><div>বিলটা মালিক বা তাঁর ম্যানেজারকে দেখান, তাঁরা স্ক্যান করে আসল কিনা বলে দেবেন।</div></div>'; return; }
   if (!cfg.name) return scrName();
   if (cfg.role === 'pending') return scrPending();
   if (cfg.role === 'removed' || cfg.role === 'rejected') return scrRemoved();
@@ -274,9 +304,75 @@ function route() {
     case 'settle': nav('settle'); return scrSettle(q.get('v'));
     case 'bill': nav('settle'); return scrBill(S.settlements.get(p1));
     case 'settings': nav('settings'); return scrSettings();
+    case 'verify': nav('verify'); return scrVerify(q.get('c') || '', q.get('a') || '');
     default: nav('home'); return scrHome(q.get('s') || '');
   }
 }
+
+/* ---------- বিল যাচাই ---------- */
+function findByCode(code) {
+  const c = vcNorm(code); if (c.length !== 8) return null;
+  for (const t of S.trips.values()) if (vcOf(t.id) === c) return { kind: 'trip', r: t };
+  for (const x of S.settlements.values()) if (vcOf(x.id) === c) return { kind: 'settle', r: x };
+  return null;
+}
+function verdict(code, aKey) {
+  const f = findByCode(code);
+  const head = (ok, t) => `<div style="font-size:20px;font-weight:700;color:${ok ? 'var(--green)' : 'var(--red)'}">${ok ? '✓' : '✗'} ${t}</div>`;
+  const claim = (ok, t) => `<div style="border-radius:10px;padding:10px 12px;font-weight:700;font-size:16px;color:#fff;background:${ok ? 'var(--green)' : 'var(--red)'}">${t}</div>`;
+  const card = (ok, inner) => `<div class="card ${ok ? 'bd-g' : 'bd-r'}" style="gap:8px">${inner}</div>`;
+  const lines = a => a.map(l => `<div style="font-size:15px">${l}</div>`).join('');
+  if (!f) return card(false, head(false, 'নকল বিল — এই নম্বরের কোনো বিল আমাদের খাতায় নেই') + '<div>নম্বরটা ঠিক টাইপ হয়েছে কিনা একবার দেখে নিন।</div>');
+  const { kind, r } = f; const out = [];
+  const mism = aKey && aKey !== amtKey(kind, r);
+  if (kind === 'trip') out.push(`বিল নং <b>${bn(r.no)}</b> · ${fmtD(r.date)} · <b>${esc(r.vehicle)}</b>`, `${esc(r.from)} → ${esc(r.to)}`, `ভাড়া ${rs(r.freight)} · অ্যাডভান্স ${rs(r.advance)} · পেনাল্টি ${rs(r.penalty)}`, `<b>আসল বাকি পাওনা: ${rs(net(r))}</b>`);
+  else out.push(`একসঙ্গে বিল নং <b>${bn(r.no)}</b> · ${fmtD(r.date)} · <b>${esc(r.vehicle)}</b>`, `${r.from ? fmtD(r.from) + ' থেকে ' + fmtD(r.to) + ' · ' : ''}${bn((r.tripIds || []).length)}টা ভাড়া`, `<b>আসল হিসাব: মোট পাওনা ${rs(r.total)} · দেওয়া ${rs(r.paid)} · ${statusOf(r.carry).cls === 'g' ? 'সব মিটে গেছে' : statusOf(r.carry).text + ' ' + rs(Math.abs(r.carry))}</b>`);
+  if (r.deleted) return card(false, head(false, 'বাতিল বিল') + lines(out) + claim(false, 'এই বিল বাতিল করা হয়েছে — এটা দেখিয়ে টাকা চাওয়া যাবে না'));
+  if (mism) return card(false, head(false, 'কারচুপি করা বিল — QR-এর টাকা আসল খাতার সঙ্গে মিলছে না') + lines(out) + claim(false, 'ওপরের আসল টাকাই ঠিক'));
+  let c;
+  if (kind === 'trip') {
+    const s = tripSettlement(r);
+    c = s ? claim(false, `এই ভাড়া একসঙ্গে বিল নং ${bn(s.no)}-এ (${fmtD(s.date)}) ধরা হয়ে গেছে — আলাদা করে আর টাকা চাওয়া যাবে না`) : claim(true, `এই ভাড়ার এখনও বিল হয়নি · পাওনা ${rs(net(r))}`);
+  } else {
+    const later = laterSettlement(r);
+    if (later) c = claim(false, `পুরনো বিল — এর পরে বিল নং ${bn(later.no)} (${fmtD(later.date)}) হয়েছে, বাকি টাকা সেখানে ধরা আছে। এই কাগজ দেখিয়ে আর টাকা চাওয়া যাবে না।`) + `<div>এখন এই গাড়ির আসল হিসাব: <b>${statusOf(later.carry).cls === 'g' ? 'সব মিটে গেছে' : statusOf(later.carry).text + ' ' + rs(Math.abs(later.carry))}</b></div>`;
+    else if (num(r.carry) <= 0.5) c = claim(false, 'পরিশোধিত — এই বিলের আর কোনো টাকা পাওনা নেই');
+    else c = claim(true, `এটাই সবশেষ বিল · এখনও সত্যিই বাকি ${rs(r.carry)}`);
+  }
+  return card(true, head(true, 'আসল বিল') + lines(out) + c + '<div class="mut">কাগজে ছাপা টাকা ওপরের আসল টাকার সঙ্গে মিলিয়ে নিন।</div>');
+}
+let scanStream = null;
+function stopScan() { if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; } }
+function scrVerify(code, aKey) {
+  setTitle('বিল যাচাই'); stopScan();
+  const noBook = !cfg.scriptUrl && !S.trips.size && !S.settlements.size;
+  view().innerHTML = `<div class="mut">গাড়ির মালিক কোনো বিল দেখিয়ে টাকা চাইলে এখানে যাচাই করুন। অ্যাপ কাগজের লেখা নয়, নিজের খাতার আসল রেকর্ড দেখায়।</div>
+<button class="btn p" id="scan">📷 QR স্ক্যান করুন</button>
+<div id="cam" style="display:none;flex-direction:column;gap:8px"><video id="vid" playsinline muted style="width:100%;border-radius:12px;background:#000"></video><button class="btn" id="stop">ক্যামেরা বন্ধ করুন</button></div>
+<label class="f" for="vc">অথবা বিলে ছাপা যাচাই নম্বর লিখুন<input class="i" id="vc" value="${esc(code)}" placeholder="যেমন TB-7K3Q-9M2X" autocapitalize="characters" style="font-weight:700;letter-spacing:1px"></label>
+<button class="btn" id="chk">যাচাই করুন</button>
+<div id="vres">${noBook ? '<div class="card warn">এই ফোনে কোনো খাতা নেই। বিল যাচাই করা যায় শুধু ট্রান্সপোর্ট মালিক বা তাঁর অনুমতি পাওয়া ফোনে।</div>' : code ? verdict(code, aKey) : ''}</div>`;
+  const run = (c, a) => { $('#vres').innerHTML = noBook ? $('#vres').innerHTML : verdict(c, a); };
+  $('#chk').onclick = () => run($('#vc').value, '');
+  $('#vc').onkeydown = e => { if (e.key === 'Enter') run($('#vc').value, ''); };
+  const scan = $('#scan');
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices) { scan.disabled = true; scan.textContent = 'এই ফোন/ব্রাউজারে স্ক্যান হয় না — নম্বর লিখুন'; }
+  scan.onclick = async () => {
+    try {
+      const det = new BarcodeDetector({ formats: ['qr_code'] });
+      scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const v = $('#vid'); v.srcObject = scanStream; await v.play(); $('#cam').style.display = 'flex';
+      const loop = async () => {
+        if (!scanStream) return;
+        try { const codes = await det.detect(v); if (codes.length) { const raw = codes[0].rawValue; stopScan(); $('#cam').style.display = 'none';
+          const m = raw.match(/#verify=([^&]+)(?:&a=([\d-]+))?/); const c = m ? decodeURIComponent(m[1]) : raw; $('#vc').value = c; run(c, m && m[2] ? m[2] : ''); return; } } catch (e) {}
+        requestAnimationFrame(loop);
+      }; loop();
+    } catch (e) { toast('ক্যামেরা চালু হয়নি — নম্বর লিখে যাচাই করুন'); stopScan(); }
+  };
+  $('#stop').onclick = () => { stopScan(); $('#cam').style.display = 'none'; };
+}
+window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#verify')) stopScan(); });
 
 function scrName() {
   setTitle('শুরু করুন'); $('#nav').style.display = 'none';
@@ -383,12 +479,12 @@ ${cfg.scriptUrl ? '<div class="mut" style="text-align:center">সেভ কর�
 }
 
 function scrTrip(t) {
-  if (!t || t.deleted) { setTitle('বিল'); view().innerHTML = '<div class="card">বিলটা পাওয়া যায়নি বা মুছে ফেলা হয়েছে।</div><a class="btn" href="#home">তালিকায় ফিরুন</a>'; return; }
+  if (!t || t.deleted) { setTitle('বিল'); view().innerHTML = '<div class="card">বিলটা পাওয়া যায়নি বা বাতিল করা হয়েছে।</div><a class="btn" href="#home">তালিকায় ফিরুন</a>'; return; }
   setTitle(`বিল ${bn(t.no)}`);
   const settled = settledIds().has(t.id); const v = S.vehicles.get(t.vk) || {};
   const hist = (t.history || []).slice().reverse().map(h => h.kind === 'new'
     ? `<div class="hist"><div class="mut">${fmtT(h.at)} · <span style="color:var(--green);font-weight:600">নতুন বিল</span></div><div><b>${esc(h.by)}</b> বিলটা লিখেছেন</div></div>`
-    : h.kind === 'del' ? `<div class="hist"><div class="mut">${fmtT(h.at)}</div><div><b>${esc(h.by)}</b> বিলটা মুছেছেন</div></div>`
+    : h.kind === 'del' ? `<div class="hist"><div class="mut">${fmtT(h.at)}</div><div><b>${esc(h.by)}</b> বিলটা বাতিল করেছেন</div></div>`
     : `<div class="hist"><div class="mut">${fmtT(h.at)} · <span style="color:var(--orange);font-weight:600">বদল</span></div><div><b>${esc(h.by)}</b> বদলেছেন</div><div style="font-size:14px;color:#4a5260">${esc(h.field)}: <s>${esc(h.old)}</s> → <b style="color:var(--ink)">${esc(h.new)}</b></div></div>`).join('');
   view().innerHTML = `<div class="wide2"><div style="display:flex;flex-direction:column;gap:14px"><div class="card">
 <div class="row"><b style="font-size:18px">${esc(t.vehicle)}</b>${settled ? '<span class="chip g">মিটেছে</span>' : '<span class="chip n">এখনও বিল হয়নি</span>'}</div>
@@ -399,15 +495,15 @@ ${t.shortage ? `<div>শর্টেজ: ${esc(t.shortage)}</div>` : ''}
 <div class="g2"><a class="btn" href="#edit/${t.id}">বদলান</a><button class="btn" id="dl">PDF নামান</button></div>
 <button class="btn w" id="sh" disabled>PDF তৈরি হচ্ছে…</button>
 <a class="btn" href="#ledger?v=${t.vk}">এই গাড়ির খাতা দেখুন</a>
-${isOwner() && !settled ? '<button class="btn d" id="del">বিলটা মুছুন</button>' : ''}
+${isOwner() && !settled ? '<button class="btn d" id="del">বিলটা বাতিল করুন</button><div class="mut">বাতিল বিল খাতা থেকে মোছে না — যাচাই করলে "বাতিল" দেখাবে।</div>' : ''}
 </div><div style="display:flex;flex-direction:column;gap:10px"><div class="sec">কে লিখেছে, কে বদলেছে</div><div class="mut">এটা শুধু অ্যাপে দেখা যায়, PDF-এ যায় না।</div><div class="card" style="gap:12px">${hist || '<div class="mut">কোনো রেকর্ড নেই</div>'}</div></div></div>`;
   let blob = null; const name = tripFile(t);
   makePdf(tripPdfPages(t)).then(b => { blob = b; const sh = $('#sh'); if (sh) { sh.disabled = false; sh.textContent = 'PDF → WhatsApp'; } }).catch(() => { const sh = $('#sh'); if (sh) sh.textContent = 'PDF তৈরি হয়নি'; });
   $('#sh').onclick = () => blob && shareFile(blob, name, v.whatsapp);
   $('#dl').onclick = async () => download(blob || await makePdf(tripPdfPages(t)), name);
   const del = $('#del'); if (del) del.onclick = async () => {
-    if (!confirm(`বিল ${bn(t.no)} মুছে ফেলবেন? (কে মুছেছে সেটা রেকর্ডে থাকবে)`)) return;
-    const r = { ...t, deleted: true, history: (t.history || []).concat([{ at: Date.now(), by: cfg.name, kind: 'del' }]) }; await save('trips', r); toast('মুছে ফেলা হয়েছে'); location.hash = '#home';
+    if (!confirm(`বিল ${bn(t.no)} বাতিল করবেন? (কে বাতিল করেছে সেটা রেকর্ডে থাকবে)`)) return;
+    const r = { ...t, deleted: true, history: (t.history || []).concat([{ at: Date.now(), by: cfg.name, kind: 'del' }]) }; await save('trips', r); toast('বাতিল হয়েছে'); location.hash = '#home';
   };
 }
 
@@ -516,7 +612,7 @@ ${isOwner() && isLast ? '<button class="btn d" id="del">এই বিলটা �
   makePdf(settlePdfPages(s)).then(b => { blob = b; const sh = $('#sh'); if (sh) { sh.disabled = false; sh.textContent = 'PDF → WhatsApp'; } }).catch(() => { const sh = $('#sh'); if (sh) sh.textContent = 'PDF তৈরি হয়নি'; });
   $('#sh').onclick = () => blob && shareFile(blob, name, v.whatsapp);
   $('#dl').onclick = async () => download(blob || await makePdf(settlePdfPages(s)), name);
-  const del = $('#del'); if (del) del.onclick = async () => { if (!confirm('এই বিলটা বাতিল করবেন?')) return; await save('settlements', { ...s, deleted: true, deletedBy: cfg.name }); toast('বাতিল হয়েছে'); location.hash = '#ledger?v=' + s.vk; };
+  const del = $('#del'); if (del) del.onclick = async () => { if (!confirm('এই বিলটা বাতিল করবেন?')) return; await save('settlements', { ...s, deleted: true, deletedBy: cfg.name, deletedAt: Date.now() }); toast('বাতিল হয়েছে'); location.hash = '#ledger?v=' + s.vk; };
 }
 
 async function scrSettings() {
@@ -578,6 +674,8 @@ async function start() {
   cfg = (await kvGet('cfg')) || {};
   if (!cfg.deviceId) { cfg.deviceId = uid(); cfg.role = 'owner'; await saveCfg(); }
   await loadAll();
+  const vm = location.hash.match(/^#verify=([^&]+)(?:&a=([\d-]+))?/);
+  if (vm) history.replaceState(null, '', location.pathname + '#verify?c=' + encodeURIComponent(decodeURIComponent(vm[1])) + (vm[2] ? '&a=' + vm[2] : ''));
   const m = location.hash.match(/^#join=(.+)$/);
   if (m) {
     const u = decodeURIComponent(m[1]); history.replaceState(null, '', location.pathname + '#home');
