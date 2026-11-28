@@ -1,6 +1,6 @@
 'use strict';
 /* ট্রান্সপোর্ট বিল — অফলাইন অ্যাপ। ডাটা থাকে ফোনে (IndexedDB), নেট এলে মালিকের Google-এ সিঙ্ক হয়। */
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.1';
 const $ = s => document.querySelector(s);
 const BN = '০১২৩৪৫৬৭৮৯';
 const bn = s => String(s).replace(/\d/g, d => BN[d]);
@@ -55,7 +55,7 @@ async function save(store, rec) {
 }
 const live = s => [...S[s].values()].filter(r => !r.deleted);
 const isOwner = () => cfg.role === 'owner';
-function heading() { const h = S.shared.get('heading') || {}; return { company: h.company || '[কোম্পানির নাম]', owner: h.owner || '[মালিকের নাম]', addr: h.addr || '[ঠিকানা · ফোন নম্বর]' }; }
+function heading() { const h = S.shared.get('heading') || {}; return { company: h.company || '[কোম্পানির নাম]', owner: h.owner || '[মালিকের নাম]', addr: h.addr || '[ঠিকানা · ফোন নম্বর]', gst: h.gst || '' }; }
 
 /* ---------- হিসাব ---------- */
 const net = t => num(t.freight) - num(t.advance) - num(t.penalty);
@@ -126,7 +126,7 @@ let pdfChain = Promise.resolve();
 function makePdf(pages) {
   const job = pdfChain.then(async () => {
     await document.fonts.load('700 20px "Hind Siliguri"', 'বিল'); await document.fonts.load('400 14px "Hind Siliguri"', 'বিল ₹'); await document.fonts.ready;
-    const stage = $('#pdfstage'); stage.innerHTML = pages.join('');
+    const stage = $('#pdfstage'); stage.innerHTML = pages.map(p => p.replace('<div class="pg">', '<div class="pg">' + wmHTML())).join('');
     const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit: 'pt', format: 'a4' });
     const els = [...stage.children];
     for (let i = 0; i < els.length; i++) {
@@ -137,6 +137,8 @@ function makePdf(pages) {
   });
   pdfChain = job.catch(() => {}); return job;
 }
+const GANESH = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MDAiIGhlaWdodD0iNDgwIiB2aWV3Qm94PSIwIDAgNDAwIDQ4MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2E0YTEyIiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+IDxjaXJjbGUgY3g9IjIwMCIgY3k9IjE3NSIgcj0iMTUwIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWRhc2hhcnJheT0iMiA5Ii8+IDxwYXRoIGQ9Ik0xNTggMTEyIEwxNjIgNzAgTDE3OCA4OCBMMTg4IDUyIEwyMDAgNzQgTDIxMiA1MiBMMjIyIDg4IEwyMzggNzAgTDI0MiAxMTIgWiIgZmlsbD0iIzdhNGExMiIgZmlsbC1vcGFjaXR5PSIuMTIiLz4gPGNpcmNsZSBjeD0iMjAwIiBjeT0iNDAiIHI9IjciIGZpbGw9IiM3YTRhMTIiLz48cGF0aCBkPSJNMjAwIDQ3IFY2MCIgc3Ryb2tlLXdpZHRoPSIzIi8+IDxwYXRoIGQ9Ik0xNTQgMTE0IEgyNDYiIHN0cm9rZS13aWR0aD0iNiIvPiA8Y2lyY2xlIGN4PSIxNzgiIGN5PSIxMDQiIHI9IjMiIGZpbGw9IiM3YTRhMTIiLz48Y2lyY2xlIGN4PSIyMDAiIGN5PSIxMDQiIHI9IjMiIGZpbGw9IiM3YTRhMTIiLz48Y2lyY2xlIGN4PSIyMjIiIGN5PSIxMDQiIHI9IjMiIGZpbGw9IiM3YTRhMTIiLz4gPHBhdGggZD0iTTE1NiAxMjggQzkyIDk2IDM0IDE0MCA0NiAyMTAgQzU0IDI1OCAxMDAgMjc4IDE0MCAyNDYiLz4gPHBhdGggZD0iTTI0NCAxMjggQzMwOCA5NiAzNjYgMTQwIDM1NCAyMTAgQzM0NiAyNTggMzAwIDI3OCAyNjAgMjQ2Ii8+IDxwYXRoIGQ9Ik03OCAxNjggQzcwIDE5NiA4NCAyMjQgMTEyIDIzMiIgc3Ryb2tlLXdpZHRoPSIzIi8+PHBhdGggZD0iTTMyMiAxNjggQzMzMCAxOTYgMzE2IDIyNCAyODggMjMyIiBzdHJva2Utd2lkdGg9IjMiLz4gPHBhdGggZD0iTTE1NiAxMTggQzEzNCAxNTAgMTM0IDIyMCAxNjIgMjUwIi8+PHBhdGggZD0iTTI0NCAxMTggQzI2NiAxNTAgMjY2IDIyMCAyMzggMjUwIi8+IDxwYXRoIGQ9Ik0yMDAgMTI0IFYxNTYiIHN0cm9rZS13aWR0aD0iNCIvPjxwYXRoIGQ9Ik0xOTAgMTMwIEMxOTYgMTI0IDIwNCAxMjQgMjEwIDEzMCIgc3Ryb2tlLXdpZHRoPSIzIi8+PGNpcmNsZSBjeD0iMjAwIiBjeT0iMTYyIiByPSIzIiBmaWxsPSIjYzI1NzFhIiBzdHJva2U9Im5vbmUiLz4gPHBhdGggZD0iTTE2OCAxNzYgQzE3NSAxNzAgMTg1IDE3MCAxOTEgMTc2Ii8+PHBhdGggZD0iTTIwOSAxNzYgQzIxNSAxNzAgMjI1IDE3MCAyMzIgMTc2Ii8+IDxwYXRoIGQ9Ik0xOTAgMTkyIEMxODggMjM2IDE5MiAyNzAgMjA2IDI5NiBDMjIwIDMyMiAyNTAgMzI2IDI2MiAzMDYgQzI3MCAyOTIgMjYwIDI3OCAyNDggMjg0Ii8+IDxwYXRoIGQ9Ik0yMTAgMTkyIEMyMTQgMjMyIDIxNCAyNTYgMjI0IDI3NiIvPiA8cGF0aCBkPSJNMTY4IDI0NCBDMTUyIDI1NCAxNDYgMjY4IDE1MCAyODIiIHN0cm9rZS13aWR0aD0iNiIvPiA8cGF0aCBkPSJNMTUwIDI2MiBDMTE4IDI3OCAxMDQgMzA0IDExMiAzMzAiLz48cGF0aCBkPSJNMTA0IDMzMCBDMTAwIDMxMCAxMDggMjk2IDExNiAzMDAgQzEyNCAzMDQgMTI2IDMyMiAxMjAgMzM0IFoiIGZpbGw9IiM3YTRhMTIiIGZpbGwtb3BhY2l0eT0iLjEiLz4gPHBhdGggZD0iTTI1MCAyNjIgQzI4MiAyODAgMjk4IDMwNiAyOTIgMzM0Ii8+IDxwYXRoIGQ9Ik0yNzYgMzQwIEMyNzYgMzI2IDMwNiAzMjYgMzA2IDM0MCBDMzA2IDM1MiAyNzYgMzUyIDI3NiAzNDAgWiIgZmlsbD0iIzdhNGExMiIgZmlsbC1vcGFjaXR5PSIuMTIiLz4gPHBhdGggZD0iTTI4MSAzMzAgQzI4NSAzMTYgMjk3IDMxNiAzMDEgMzMwIiBzdHJva2Utd2lkdGg9IjMiLz4gPHBhdGggZD0iTTE2MCAyNTAgQzEyMCAzMDAgMTI4IDM3MiAxNzAgMzkyIE0yNDAgMjUwIEMyODAgMzAwIDI3MiAzNzIgMjMwIDM5MiIvPiA8cGF0aCBkPSJNMTc2IDM2MCBDMTkwIDM3MiAyMTAgMzcyIDIyNCAzNjAiIHN0cm9rZS13aWR0aD0iMyIvPiA8cGF0aCBkPSJNMTIwIDQwNCBDMTYwIDM4MCAyNDAgMzgwIDI4MCA0MDQgQzI1MCA0MjAgMTUwIDQyMCAxMjAgNDA0IFoiIGZpbGw9IiM3YTRhMTIiIGZpbGwtb3BhY2l0eT0iLjA4Ii8+IDxwYXRoIGQ9Ik05NiA0MzAgQzEzMCA0MDQgMTcwIDQxOCAyMDAgNDM2IEMyMzAgNDE4IDI3MCA0MDQgMzA0IDQzMCBDMjYwIDQ1MiAxNDAgNDUyIDk2IDQzMCBaIi8+IDxwYXRoIGQ9Ik0xNTAgNDQwIEMxNzAgNDI4IDE4NiA0MzAgMjAwIDQzNiBDMjE0IDQzMCAyMzAgNDI4IDI1MCA0NDAiIHN0cm9rZS13aWR0aD0iMyIvPiA8L3N2Zz4=';
+function wmHTML() { const h = S.shared.get('heading') || {}; const w = h.wm === undefined ? 'builtin' : h.wm; if (!w || w === 'none') return ''; return `<div class="wm"><img src="${w === 'builtin' ? GANESH : w}" alt=""></div>`; }
 function fitsPage(html) { // পাতাটা সত্যিই A4-এর মধ্যে ধরছে কিনা মেপে দেখে
   let m = document.getElementById('pdfmeasure'); if (!m) { m = document.createElement('div'); m.id = 'pdfmeasure'; m.style.cssText = 'position:fixed;left:-20000px;top:0'; document.body.appendChild(m); }
   m.innerHTML = html.replace('<div class="pg">', '<div class="pg" style="height:auto;min-height:842px">');
@@ -144,7 +146,7 @@ function fitsPage(html) { // পাতাটা সত্যিই A4-এর ম
 }
 function bandHTML(title, no, date, tag) {
   const h = heading();
-  return `<div class="band"><div><div class="pc">${esc(h.company)}</div><div class="po">মালিক: ${esc(h.owner)}</div><div class="pa">${esc(h.addr)}</div></div>
+  return `<div class="band"><div><div class="pc">${esc(h.company)}</div><div class="po">মালিক: ${esc(h.owner)}</div><div class="pa">${esc(h.addr)}</div>${h.gst ? `<div class="pa" style="opacity:.95;font-weight:600;letter-spacing:.5px">GSTIN: ${esc(h.gst)}</div>` : ''}</div>
 <div class="doc"><div class="dt">${title}</div><div class="dn">নং ${bn(no)}</div><div class="dd">${fmtD(date)}</div>${tag ? `<div class="tag">${tag}</div>` : ''}</div></div><div class="accent"></div>`;
 }
 function contBand(label, no, page) { const h = heading(); return `<div class="band small"><div class="pc">${esc(h.company)}</div><div class="dd">${esc(label)} · বিল নং ${bn(no)} · পাতা ${bn(page)}</div></div><div class="accent"></div>`; }
@@ -740,6 +742,7 @@ async function scrSettings() {
 <label class="f" for="h1">কোম্পানির নাম<input class="i" id="h1" value="${esc(S.shared.get('heading')?.company || '')}" placeholder="${esc(h.company)}" ${own ? '' : 'disabled'}></label>
 <label class="f" for="h2">মালিকের নাম<input class="i" id="h2" value="${esc(S.shared.get('heading')?.owner || '')}" placeholder="${esc(h.owner)}" ${own ? '' : 'disabled'}></label>
 <label class="f" for="h3">ঠিকানা ও ফোন<input class="i" id="h3" value="${esc(S.shared.get('heading')?.addr || '')}" placeholder="${esc(h.addr)}" ${own ? '' : 'disabled'}></label>
+<label class="f" for="h4">GST নম্বর (GSTIN) — না থাকলে ফাঁকা রাখুন<input class="i" id="h4" value="${esc(S.shared.get('heading')?.gst || '')}" placeholder="যেমন 19ABCDE1234F1Z5" autocapitalize="characters" maxlength="15" style="letter-spacing:1px" ${own ? '' : 'disabled'}></label>
 ${own ? '<button class="btn p" id="hs">হেডিং সেভ করুন</button><div class="mut">একবার লিখলে প্রতিটা বিলে নিজে থেকে বসবে।</div>' : '<div class="mut">হেডিং শুধু মালিক বদলাতে পারেন।</div>'}
 ${own ? `<div class="sec">মালিকের সই</div>
 <div class="card"><div id="sigPrev" style="min-height:70px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px dashed #c9ccd1;border-radius:8px">${(S.shared.get('heading') || {}).sig ? `<img src="${S.shared.get('heading').sig}" style="max-width:240px;max-height:80px" alt="মালিকের সই">` : '<span class="mut">এখনও সই দেওয়া হয়নি</span>'}</div>
@@ -748,6 +751,13 @@ ${own ? `<div class="sec">মালিকের সই</div>
 <input type="file" id="sigFile" accept="image/*" style="display:none">
 <div id="pad" style="display:none;flex-direction:column;gap:8px"><canvas id="padc" width="680" height="260" style="width:100%;aspect-ratio:680/260;background:#fff;border:1px solid #9aa0a8;border-radius:8px;touch-action:none"></canvas><div class="g2"><button class="btn s" id="padClr">আবার করুন</button><button class="btn p s" id="padOk">এই সই রাখুন</button></div></div>
 ${(S.shared.get('heading') || {}).sig ? '<button class="btn d s" id="sigDel">সই সরিয়ে দিন</button>' : ''}</div>` : ''}
+${own ? (() => { const hh = S.shared.get('heading') || {}; const w = hh.wm === undefined ? 'builtin' : hh.wm; return `<div class="sec">বিলের জলছাপ</div>
+<div class="card"><div style="display:flex;gap:12px;align-items:center"><div style="width:70px;height:80px;flex:none;border:1px dashed #c9ccd1;border-radius:8px;display:flex;align-items:center;justify-content:center;background:#fff">${w && w !== 'none' ? `<img src="${w === 'builtin' ? GANESH : w}" style="max-width:64px;max-height:74px" alt="জলছাপ">` : '<span class="mut">নেই</span>'}</div>
+<div class="mut">প্রতিটা PDF বিলের পাতা জুড়ে খুব আবছা করে বসবে।</div></div>
+<div class="g2"><button class="btn s" id="wmB">গণেশ (অ্যাপের)</button><label class="btn s" for="wmFile" style="cursor:pointer">📷 নিজের ছবি দিন</label></div>
+<input type="file" id="wmFile" accept="image/*" style="display:none">
+<button class="btn s" id="wmNo">জলছাপ লাগবে না</button>
+</div>`; })() : ''}
 <div class="sec">আপনি</div>
 <div class="card"><div class="row"><span><b>${esc(cfg.name)}</b> · ${own ? 'মালিক' : 'ম্যানেজার'}</span><button class="btn s" id="rn">নাম বদলান</button></div></div>
 </div><div style="display:flex;flex-direction:column;gap:14px">
@@ -757,8 +767,11 @@ ${!cfg.scriptUrl ? (own ? `<div class="card"><div>এখনও যুক্ত �
 ${own && cfg.scriptUrl ? `<div class="sec">মোবাইল যুক্ত করা</div><div class="card"><div>নতুন কাউকে দিতে এই লিঙ্কটা পাঠান। সে খুললে অনুমতি চাওয়ার খবর শুধু আপনার কাছে আসবে।</div><input class="i" readonly value="${esc(invite)}" id="inv"><button class="btn s" id="cp">লিঙ্ক কপি করুন</button></div><div id="devs"><div class="mut">তালিকা আনা হচ্ছে…</div></div>` : ''}
 <div class="mut">অ্যাপ ভার্সন ${bn(APP_VERSION)}</div>
 </div></div>`;
-  const hs = $('#hs'); if (hs) hs.onclick = async () => { await save('shared', { ...(S.shared.get('heading') || {}), id: 'heading', company: $('#h1').value.trim(), owner: $('#h2').value.trim(), addr: $('#h3').value.trim() }); toast('হেডিং সেভ হয়েছে'); route(); };
-  if (own) bindSig();
+  const hs = $('#hs'); if (hs) hs.onclick = async () => {
+    const g = toEn($('#h4').value).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (g && g.length !== 15) { if (!confirm(`GST নম্বরে ১৫টা অক্ষর থাকে, আপনি লিখেছেন ${bn(g.length)}টা।\nতবুও সেভ করবেন?`)) return; }
+    await save('shared', { ...(S.shared.get('heading') || {}), id: 'heading', company: $('#h1').value.trim(), owner: $('#h2').value.trim(), addr: $('#h3').value.trim(), gst: g }); toast('হেডিং সেভ হয়েছে'); route(); };
+  if (own) { bindSig(); bindWm(); }
   $('#rn').onclick = async () => { const n = prompt('নতুন নাম', cfg.name); if (n && n.trim()) { cfg.name = n.trim(); await saveCfg(); route(); } };
   const st2 = $('#st2'); if (st2) st2.textContent = lastSync ? 'শেষ সিঙ্ক ' + fmtT(lastSync) : '';
   const sn = $('#sn'); if (sn) sn.onclick = () => { syncNow(); toast('সিঙ্ক শুরু হয়েছে'); };
@@ -811,6 +824,20 @@ function cleanSig(src) { // সাদা পটভূমি সরিয়ে �
   const o = document.createElement('canvas'); o.width = Math.round(cw * sc); o.height = Math.round(ch * sc);
   o.getContext('2d').drawImage(c, x0, y0, cw, ch, 0, 0, o.width, o.height);
   return o.toDataURL('image/png');
+}
+async function saveHead(patch, msg) { await save('shared', { ...(S.shared.get('heading') || {}), id: 'heading', ...patch }); toast(msg); route(); }
+function faintImg(img) { // ছবি হালকা বাদামি-ধূসর করে ছোট করে রাখে
+  const sc = Math.min(1, 360 / img.width, 420 / img.height); const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) { const L = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; p[i] = Math.min(255, L * 1.0 + 30); p[i + 1] = Math.min(255, L * 0.92 + 18); p[i + 2] = Math.min(255, L * 0.8); }
+  x.putImageData(d, 0, 0); let q = 0.7, u = c.toDataURL('image/jpeg', q); while (u.length > 42000 && q > 0.3) { q -= 0.1; u = c.toDataURL('image/jpeg', q); } return u;
+}
+function bindWm() {
+  const f = $('#wmFile'); if (!f) return;
+  f.onchange = () => { const file = f.files[0]; if (!file) return; const img = new Image(); img.onload = () => { const u = faintImg(img); URL.revokeObjectURL(img.src); if (u.length > 45000) return toast('ছবিটা বড় — অন্য ছবি দিন'); saveHead({ wm: u }, 'জলছাপ বসানো হয়েছে'); }; img.src = URL.createObjectURL(file); };
+  $('#wmB').onclick = () => saveHead({ wm: 'builtin' }, 'গণেশের জলছাপ বসানো হয়েছে');
+  $('#wmNo').onclick = () => saveHead({ wm: 'none' }, 'জলছাপ সরানো হয়েছে');
 }
 async function saveSig(url) {
   if (url && url.length > 45000) { toast('সইয়ের ছবিটা বড় — আরও কাছ থেকে শুধু সইয়ের ছবি তুলুন'); return; }

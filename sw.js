@@ -1,5 +1,5 @@
 // ট্রান্সপোর্ট বিল — অফলাইন ও নিজে থেকে আপডেট
-var VERSION='tb-e7287af7c3';
+var VERSION='tb-96be1cae17';
 var FILES=["./", "index.html", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/html2canvas.min.js", "vendor/jspdf.umd.min.js", "fonts/fonts.css", "vendor/qrcode.js", "fonts/hind-siliguri-bengali-400-normal.woff2", "fonts/hind-siliguri-bengali-500-normal.woff2", "fonts/hind-siliguri-bengali-600-normal.woff2", "fonts/hind-siliguri-bengali-700-normal.woff2", "fonts/hind-siliguri-latin-400-normal.woff2", "fonts/hind-siliguri-latin-500-normal.woff2", "fonts/hind-siliguri-latin-600-normal.woff2", "fonts/hind-siliguri-latin-700-normal.woff2"];
 self.addEventListener('install',function(e){ e.waitUntil(caches.open(VERSION).then(function(c){ return c.addAll(FILES.map(function(u){ return new Request(u,{cache:'reload'}); })); }).then(function(){ return self.skipWaiting(); })); });
 self.addEventListener('activate',function(e){ e.waitUntil(caches.keys().then(function(ks){ return Promise.all(ks.filter(function(k){return k!==VERSION;}).map(function(k){return caches.delete(k);})); }).then(function(){ return self.clients.claim(); })); });
