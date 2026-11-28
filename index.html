@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<title>ট্রান্সপোর্ট বিল</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+:root{--ink:#1b1f24;--muted:#5d6470;--line:#c9ccd1;--navy:#1f3a5f;--bg:#f5f3ee;--red:#c0262d;--green:#1d8a4a;--rust:#8a3b12;--orange:#c2571a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'Hind Siliguri',sans-serif;font-size:16px}
+button,input,select{font:inherit}
+#top{background:var(--navy);color:#fff;padding:14px 18px 12px;position:sticky;top:0;z-index:5}
+#top .co{font-size:13px;opacity:.85;display:flex;justify-content:space-between;gap:8px}
+#top h1{margin:2px 0 0;font-size:21px;font-weight:700}
+#sync{font-size:12px;white-space:nowrap}
+main{padding:14px 16px 110px;max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);z-index:6;padding-bottom:env(safe-area-inset-bottom)}
+nav a{text-decoration:none;color:var(--muted);text-align:center;padding:9px 2px 8px;font-size:13px;font-weight:600;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav a.on{color:var(--navy);box-shadow:inset 0 3px 0 var(--navy)}
+nav svg{width:22px;height:22px}
+.sec{font-size:14px;font-weight:700;color:var(--navy);margin-top:4px}
+label.f{font-size:13px;color:#4a5260;font-weight:500;display:flex;flex-direction:column;gap:4px}
+input.i,select.i{color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;width:100%;font-size:16px;min-height:46px}
+input.i:focus{outline:2px solid var(--navy);outline-offset:0}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.btn{font-size:16px;font-weight:600;min-height:48px;border-radius:12px;border:1.5px solid var(--navy);background:#fff;color:var(--navy);padding:0 14px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.btn.p{background:var(--navy);color:#fff}
+.btn.w{background:var(--green);border-color:var(--green);color:#fff}
+.btn.o{background:var(--orange);border-color:var(--orange);color:#fff}
+.btn.d{border-color:var(--red);color:var(--red)}
+.btn.s{min-height:40px;font-size:14px;padding:0 12px;border-radius:10px}
+.btn[disabled]{opacity:.5}
+.chip{flex:none;border-radius:99px;padding:3px 10px;font-size:13px;font-weight:700;color:#fff;white-space:nowrap}
+.chip.r{background:var(--red)}.chip.g{background:var(--green)}.chip.n{background:#e3e7ee;color:var(--navy)}
+.bd-r{border:2px solid var(--red)}.bd-g{border:2px solid var(--green)}
+@keyframes blink{50%{opacity:.25}}
+.blink{animation:blink 1s step-start infinite}
+.mut{font-size:12.5px;color:var(--muted)}
+.sum div{display:flex;justify-content:space-between}
+.minus{color:var(--rust)}
+.tot{border-top:1px dashed #9aa0a8;padding-top:6px;font-weight:700;font-size:17px}
+.list a.item{display:flex;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid #eceef1;text-decoration:none;color:var(--ink)}
+.list a.item:last-child{border-bottom:none}
+.list{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tr{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid #eceef1}
+.tr input{width:22px;height:22px;accent-color:var(--navy);margin:0;flex:none}
+.tr label{flex:1;display:flex;justify-content:space-between;gap:8px;cursor:pointer}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chips button{min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:#fff;font-size:14px;cursor:pointer}
+.chips button.on{background:var(--navy);color:#fff;border-color:var(--navy);font-weight:600}
+.hist{border-left:3px solid var(--line);padding-left:10px}
+.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#1b1f24;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9;max-width:90vw}
+.center{min-height:70vh;display:flex;flex-direction:column;justify-content:center;gap:14px;max-width:420px;margin:0 auto}
+.warn{background:#fff7ec;border:1px solid #e7c79c}
+@media (min-width:900px){ main{padding-top:20px} .wide2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start} }
+/* PDF pages */
+#pdfstage{position:fixed;left:-10000px;top:0}
+.pg{width:595px;height:842px;background:#fff;color:#1b1f24;font-family:'Hind Siliguri',sans-serif;padding:38px 42px;display:flex;flex-direction:column;gap:16px;overflow:hidden}
+.pg .ph{text-align:center;border-bottom:2px solid #1f3a5f;padding-bottom:12px;display:flex;flex-direction:column;gap:2px}
+.pg .pc{font-size:25px;font-weight:700;color:#1f3a5f}
+.pg .po{font-size:13.5px}.pg .pa{font-size:12px;color:#5d6470}
+.pg table{width:100%;border-collapse:collapse;border:1px solid #d8dbe0}
+.pg td,.pg th{padding:8px 10px;border-bottom:1px solid #d8dbe0;font-size:13.5px;text-align:left}
+.pg th{background:#eef2f7;font-size:12px;font-weight:700}
+.pg .t td,.pg .t th{padding:6px 6px;font-size:12px}
+.pg .r{text-align:right}
+.pg .sig{margin-top:auto;display:flex;justify-content:space-between;font-size:13px;color:#4a5260}
+.pg .sig div{border-top:1px solid #9aa0a8;padding-top:6px;width:180px;text-align:center}
+.pg .box{border:2px solid #c0262d;border-radius:6px;padding:6px 10px;font-weight:700;font-size:15px;color:#c0262d;display:flex;justify-content:space-between}
+.pg .box.ok{border-color:#1d8a4a;color:#1d8a4a}
+</style>
+</head>
+<body>
+<header id="top"><div class="co"><span id="coName">ট্রান্সপোর্ট বিল</span><span id="sync"></span></div><h1 id="title">ট্রান্সপোর্ট বিল</h1></header>
+<main id="view"></main>
+<nav id="nav">
+<a href="#home" data-n="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>ভাড়া</a>
+<a href="#ledger" data-n="ledger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="7" width="13" height="10" rx="1"/><path d="M15 10h4l3 3v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>গাড়ির খাতা</a>
+<a href="#settle" data-n="settle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>একসঙ্গে বিল</a>
+<a href="#settings" data-n="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>সেটিং</a>
+</nav>
+<div id="pdfstage" aria-hidden="true"></div>
+<datalist id="dlVeh"></datalist><datalist id="dlPlace"></datalist>
+<script src="vendor/html2canvas.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
