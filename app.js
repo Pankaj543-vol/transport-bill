@@ -1,6 +1,6 @@
 'use strict';
 /* ট্রান্সপোর্ট বিল — অফলাইন অ্যাপ। ডাটা থাকে ফোনে (IndexedDB), নেট এলে মালিকের Google-এ সিঙ্ক হয়। */
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const $ = s => document.querySelector(s);
 const BN = '০১২৩৪৫৬৭৮৯';
 const bn = s => String(s).replace(/\d/g, d => BN[d]);
@@ -118,7 +118,10 @@ function makePdf(pages) {
   pdfChain = job.catch(() => {}); return job;
 }
 function headHTML() { const h = heading(); return `<div class="ph"><div class="pc">${esc(h.company)}</div><div class="po">মালিক: ${esc(h.owner)}</div><div class="pa">${esc(h.addr)}</div></div>`; }
-const SIG = `<div class="sig"><div>গাড়ির মালিকের সই</div><div>কোম্পানির পক্ষে সই</div></div>`;
+function sigBlock() {
+  const sig = (S.shared.get('heading') || {}).sig;
+  return `<div class="sig" style="align-items:flex-end"><div>গাড়ির মালিকের সই</div><div style="border-top:none;padding:0;display:flex;flex-direction:column;align-items:center">${sig ? `<img src="${sig}" style="max-width:170px;max-height:62px;margin-bottom:2px" alt="">` : ''}<div style="border-top:1px solid #9aa0a8;padding-top:6px;width:180px;text-align:center">কোম্পানির পক্ষে সই</div></div></div>`;
+}
 function tripPdfPages(t) {
   const n = net(t);
   return [`<div class="pg" style="position:relative">${headHTML()}
@@ -137,7 +140,7 @@ ${t.vOwner ? `<tr><td style="color:#4a5260">গাড়ির মালিক</
 </tbody></table>
 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div style="font-size:13px;color:#4a5260">কথায়: ${n < 0 ? 'ঋণাত্মক ' : ''}${words(n)} টাকা মাত্র</div>${(() => { const s = tripSettlement(t); return s ? STAMP('একসঙ্গে বিল নং ' + bn(s.no) + '-এ ধরা') : ''; })()}</div>
 ${vcStrip('trip', t)}
-${SIG}</div>`];
+${sigBlock()}</div>`];
 }
 function settlePdfPages(s) {
   const trips = (s.tripIds || []).map(id => S.trips.get(id)).filter(Boolean).sort(byDate);
@@ -157,7 +160,7 @@ ${prev ? `<div style="display:flex;justify-content:space-between"><span>${prev >
   const period = `<div style="font-size:13px;background:#f5f3ee;padding:6px 10px;border-radius:6px">${s.from ? `<b>সময়:</b> ${fmtD(s.from)} থেকে ${fmtD(s.to)} · ` : ''}মোট ${bn(trips.length)}টা ভাড়া</div>`;
   // পাতা ভাগ: প্রথম পাতায় ১৬টা, পরের পাতায় ২৪টা লাইন; শেষে হিসাবের জন্য জায়গা লাগে
   const paidStamp = num(s.carry) <= 0.5 ? STAMP('পরিশোধিত') : '';
-  const tail = vcStrip('settle', s) + SIG;
+  const tail = vcStrip('settle', s) + sigBlock();
   const sumRow = `<div style="display:flex;justify-content:space-between;align-items:flex-start">${paidStamp || '<div></div>'}${summary}</div>`;
   const pages = []; let i = 0, first = true;
   const all = rows.concat([totRow]);
@@ -624,6 +627,13 @@ async function scrSettings() {
 <label class="f" for="h2">মালিকের নাম<input class="i" id="h2" value="${esc(S.shared.get('heading')?.owner || '')}" placeholder="${esc(h.owner)}" ${own ? '' : 'disabled'}></label>
 <label class="f" for="h3">ঠিকানা ও ফোন<input class="i" id="h3" value="${esc(S.shared.get('heading')?.addr || '')}" placeholder="${esc(h.addr)}" ${own ? '' : 'disabled'}></label>
 ${own ? '<button class="btn p" id="hs">হেডিং সেভ করুন</button><div class="mut">একবার লিখলে প্রতিটা বিলে নিজে থেকে বসবে।</div>' : '<div class="mut">হেডিং শুধু মালিক বদলাতে পারেন।</div>'}
+${own ? `<div class="sec">মালিকের সই</div>
+<div class="card"><div id="sigPrev" style="min-height:70px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px dashed #c9ccd1;border-radius:8px">${(S.shared.get('heading') || {}).sig ? `<img src="${S.shared.get('heading').sig}" style="max-width:240px;max-height:80px" alt="মালিকের সই">` : '<span class="mut">এখনও সই দেওয়া হয়নি</span>'}</div>
+<div class="mut">সাদা কাগজে কালো বা নীল কালিতে সই করে ছবি তুলুন, অথবা আঙুল দিয়ে সই করুন। সইটা প্রতিটা PDF বিলে "কোম্পানির পক্ষে সই"-এর উপর বসবে।</div>
+<div class="g2"><label class="btn s" for="sigFile" style="cursor:pointer">📷 সইয়ের ছবি দিন</label><button class="btn s" id="sigDraw">✍️ আঙুলে সই করুন</button></div>
+<input type="file" id="sigFile" accept="image/*" style="display:none">
+<div id="pad" style="display:none;flex-direction:column;gap:8px"><canvas id="padc" width="680" height="260" style="width:100%;aspect-ratio:680/260;background:#fff;border:1px solid #9aa0a8;border-radius:8px;touch-action:none"></canvas><div class="g2"><button class="btn s" id="padClr">আবার করুন</button><button class="btn p s" id="padOk">এই সই রাখুন</button></div></div>
+${(S.shared.get('heading') || {}).sig ? '<button class="btn d s" id="sigDel">সই সরিয়ে দিন</button>' : ''}</div>` : ''}
 <div class="sec">আপনি</div>
 <div class="card"><div class="row"><span><b>${esc(cfg.name)}</b> · ${own ? 'মালিক' : 'ম্যানেজার'}</span><button class="btn s" id="rn">নাম বদলান</button></div></div>
 </div><div style="display:flex;flex-direction:column;gap:14px">
@@ -634,6 +644,7 @@ ${own && cfg.scriptUrl ? `<div class="sec">মোবাইল যুক্ত �
 <div class="mut">অ্যাপ ভার্সন ${bn(APP_VERSION)}</div>
 </div></div>`;
   const hs = $('#hs'); if (hs) hs.onclick = async () => { await save('shared', { ...(S.shared.get('heading') || {}), id: 'heading', company: $('#h1').value.trim(), owner: $('#h2').value.trim(), addr: $('#h3').value.trim() }); toast('হেডিং সেভ হয়েছে'); route(); };
+  if (own) bindSig();
   $('#rn').onclick = async () => { const n = prompt('নতুন নাম', cfg.name); if (n && n.trim()) { cfg.name = n.trim(); await saveCfg(); route(); } };
   const st2 = $('#st2'); if (st2) st2.textContent = lastSync ? 'শেষ সিঙ্ক ' + fmtT(lastSync) : '';
   const sn = $('#sn'); if (sn) sn.onclick = () => { syncNow(); toast('সিঙ্ক শুরু হয়েছে'); };
@@ -654,6 +665,50 @@ ${own && cfg.scriptUrl ? `<div class="sec">মোবাইল যুক্ত �
   const cp = $('#cp'); if (cp) cp.onclick = () => { navigator.clipboard?.writeText(invite).then(() => toast('কপি হয়েছে'), () => { $('#inv').select(); }); };
   if (own && cfg.scriptUrl) loadDevices();
 }
+/* ---------- মালিকের সই ---------- */
+function cleanSig(src) { // সাদা পটভূমি সরিয়ে শুধু কালির দাগ রাখে, চারপাশ ছেঁটে দেয়
+  const W = Math.min(900, src.width), H = Math.round(src.height * W / src.width);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(src, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H), p = d.data;
+  // পটভূমির উজ্জ্বলতা আন্দাজ (কাগজ ধূসর দেখালেও কাজ করবে)
+  const lum = new Float32Array(W * H); let sum = 0;
+  for (let i = 0; i < W * H; i++) { lum[i] = 0.299 * p[i * 4] + 0.587 * p[i * 4 + 1] + 0.114 * p[i * 4 + 2]; sum += lum[i]; }
+  const bg = sum / (W * H), cut = bg * 0.72;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
+    const i = y * W + xx, L = lum[i]; let a = L < cut ? Math.min(255, (cut - L) / cut * 255 * 2.2 + 60) : 0;
+    p[i * 4] = 18; p[i * 4 + 1] = 32; p[i * 4 + 2] = 92; p[i * 4 + 3] = a;
+    if (a > 90) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 < 0) return null;
+  x.putImageData(d, 0, 0);
+  const pad = 6; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(W - 1, x1 + pad); y1 = Math.min(H - 1, y1 + pad);
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1; const sc = Math.min(1, 360 / cw, 130 / ch);
+  const o = document.createElement('canvas'); o.width = Math.round(cw * sc); o.height = Math.round(ch * sc);
+  o.getContext('2d').drawImage(c, x0, y0, cw, ch, 0, 0, o.width, o.height);
+  return o.toDataURL('image/png');
+}
+async function saveSig(url) {
+  if (url && url.length > 45000) { toast('সইয়ের ছবিটা বড় — আরও কাছ থেকে শুধু সইয়ের ছবি তুলুন'); return; }
+  await save('shared', { ...(S.shared.get('heading') || {}), id: 'heading', sig: url || '' });
+  toast(url ? 'সই সেভ হয়েছে' : 'সই সরানো হয়েছে'); route();
+}
+function bindSig() {
+  const f = $('#sigFile'); if (!f) return;
+  f.onchange = () => { const file = f.files[0]; if (!file) return; const img = new Image(); img.onload = () => { const u = cleanSig(img); URL.revokeObjectURL(img.src); if (!u) return toast('ছবিতে সই খুঁজে পাওয়া গেল না'); saveSig(u); }; img.src = URL.createObjectURL(file); };
+  const del = $('#sigDel'); if (del) del.onclick = () => { if (confirm('সই সরিয়ে দেবেন?')) saveSig(''); };
+  const cv = $('#padc'), ctx = cv.getContext('2d'); let drawing = false, any = false;
+  const clear = () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); any = false; };
+  const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  cv.onpointerdown = e => { drawing = true; any = true; cv.setPointerCapture(e.pointerId); const [a, b] = pos(e); ctx.beginPath(); ctx.moveTo(a, b); };
+  cv.onpointermove = e => { if (!drawing) return; const [a, b] = pos(e); ctx.lineTo(a, b); ctx.strokeStyle = '#000'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(); };
+  cv.onpointerup = cv.onpointercancel = () => { drawing = false; };
+  $('#sigDraw').onclick = () => { $('#pad').style.display = 'flex'; clear(); };
+  $('#padClr').onclick = clear;
+  $('#padOk').onclick = () => { if (!any) return toast('আগে সই করুন'); const u = cleanSig(cv); if (!u) return toast('সই পাওয়া যায়নি'); saveSig(u); };
+}
+
 async function loadDevices() {
   const box = $('#devs'); if (!box) return;
   try {
