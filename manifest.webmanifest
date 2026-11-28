@@ -1,7 +1,7 @@
 {
   "name": "ট্রান্সপোর্ট বিল",
   "short_name": "ট্রান্সপোর্ট বিল",
-  "start_url": "./#home",
+  "start_url": "./#ros",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f5f3ee",

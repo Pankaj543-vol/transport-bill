@@ -1,6 +1,6 @@
 'use strict';
 /* ট্রান্সপোর্ট বিল — অফলাইন অ্যাপ। ডাটা থাকে ফোনে (IndexedDB), নেট এলে মালিকের Google-এ সিঙ্ক হয়। */
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '2.0.0';
 const $ = s => document.querySelector(s);
 const BN = '০১২৩৪৫৬৭৮৯';
 const bn = s => String(s).replace(/\d/g, d => BN[d]);
@@ -36,10 +36,10 @@ function words(n) {
 }
 
 /* ---------- ডাটাবেস ---------- */
-const STORES = ['trips', 'settlements', 'vehicles', 'shared'];
-let db; const S = { trips: new Map(), settlements: new Map(), vehicles: new Map(), shared: new Map() };
+const STORES = ['trips', 'settlements', 'vehicles', 'shared', 'parties', 'ros', 'loads', 'robills'];
+let db; const S = {}; STORES.forEach(n => { S[n] = new Map(); });
 let cfg = {};
-function openDB() { return new Promise((res, rej) => { const r = indexedDB.open('transport-bill', 1); r.onupgradeneeded = () => { const d = r.result; STORES.forEach(n => d.createObjectStore(n, { keyPath: 'id' })); d.createObjectStore('kv'); }; r.onsuccess = () => { db = r.result; res(); }; r.onerror = () => rej(r.error); }); }
+function openDB() { return new Promise((res, rej) => { const r = indexedDB.open('transport-bill', 2); r.onupgradeneeded = () => { const d = r.result; STORES.forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); }); if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv'); }; r.onsuccess = () => { db = r.result; res(); }; r.onerror = () => rej(r.error); }); }
 const pr = q => new Promise((res, rej) => { q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
 const os = (s, m = 'readonly') => db.transaction(s, m).objectStore(s);
 const dbAll = s => pr(os(s).getAll());
@@ -94,7 +94,7 @@ function vcOf(id) { // বিলের id থেকে স্থায়ী য
 }
 const vcFmt = c => 'TB-' + c.slice(0, 4) + '-' + c.slice(4);
 const vcNorm = s => toEn(s).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^TB/, '');
-const amtKey = (kind, r) => kind === 'trip' ? String(Math.round(net(r))) : [r.total, r.paid, r.carry].map(x => Math.round(num(x))).join('-');
+const amtKey = (kind, r) => kind === 'trip' ? String(Math.round(net(r))) : kind === 'robill' ? String(Math.round(roCalc(S.ros.get(r.roId) || {}, (r.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted)).payable)) : [r.total, r.paid, r.carry].map(x => Math.round(num(x))).join('-');
 const verifyUrl = (kind, r) => location.origin + location.pathname + '#verify=' + vcFmt(vcOf(r.id)) + '&a=' + amtKey(kind, r);
 function qrImg(kind, r) {
   try { const q = qrcode(0, 'M'); q.addData(verifyUrl(kind, r)); q.make(); return `<img src="${q.createDataURL(3, 0)}" style="width:78px;height:78px;image-rendering:pixelated" alt="">`; } catch (e) { return ''; }
@@ -126,7 +126,7 @@ let pdfChain = Promise.resolve();
 function makePdf(pages) {
   const job = pdfChain.then(async () => {
     await document.fonts.load('700 20px "Hind Siliguri"', 'বিল'); await document.fonts.load('400 14px "Hind Siliguri"', 'বিল ₹'); await document.fonts.ready;
-    const stage = $('#pdfstage'); stage.innerHTML = pages.map(p => p.replace('<div class="pg">', '<div class="pg">' + wmHTML())).join('');
+    const stage = $('#pdfstage'); stage.innerHTML = pages.map(p => p.replace(/<div class="pg[^"]*">/, m => m + wmHTML())).join('');
     const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit: 'pt', format: 'a4' });
     const els = [...stage.children];
     for (let i = 0; i < els.length; i++) {
@@ -141,7 +141,7 @@ const GANESH = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcm
 function wmHTML() { const h = S.shared.get('heading') || {}; const w = h.wm === undefined ? 'builtin' : h.wm; if (!w || w === 'none') return ''; return `<div class="wm"><img src="${w === 'builtin' ? GANESH : w}" alt=""></div>`; }
 function fitsPage(html) { // পাতাটা সত্যিই A4-এর মধ্যে ধরছে কিনা মেপে দেখে
   let m = document.getElementById('pdfmeasure'); if (!m) { m = document.createElement('div'); m.id = 'pdfmeasure'; m.style.cssText = 'position:fixed;left:-20000px;top:0'; document.body.appendChild(m); }
-  m.innerHTML = html.replace('<div class="pg">', '<div class="pg" style="height:auto;min-height:842px">');
+  m.innerHTML = html.replace(/<div class="(pg[^"]*)">/, '<div class="$1" style="height:auto;min-height:842px">');
   const h = m.firstChild.scrollHeight; m.innerHTML = ''; return h <= 842;
 }
 function bandHTML(title, no, date, tag) {
@@ -248,8 +248,13 @@ async function processMail() {
   for (const job of q) {
     let ok = true;
     try {
-      const rec = S[job.kind === 'trip' ? 'trips' : 'settlements'].get(job.id);
-      if (rec && !rec.deleted) {
+      const rec = S[job.kind === 'trip' ? 'trips' : job.kind === 'robill' ? 'robills' : 'settlements'].get(job.id);
+      if (rec && !rec.deleted && job.kind === 'robill') {
+        const ro = S.ros.get(rec.roId) || {}; const C = roCalc(ro, (rec.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted));
+        const blob = await makePdf(roBillPages(rec));
+        const j = await api('mail', { subject: `Freight Bill ${rec.no} · ${partyName(ro.partyId)} · RO ${ro.roNo} · ${job.note}`, body: `RO: ${ro.roNo}\nপার্টি: ${partyName(ro.partyId)}\nগাড়ি: ${(rec.loadIds || []).length}টা\nদেয়: ${rs(C.payable)}\n\n${job.note}`, filename: roBillFile(rec) + '.pdf', pdf: await blobToB64(blob) });
+        ok = !!j.ok;
+      } else if (rec && !rec.deleted) {
         const blob = await makePdf(job.kind === 'trip' ? tripPdfPages(rec) : settlePdfPages(rec));
         const subject = job.kind === 'trip' ? `বিল ${bn(rec.no)} · ${rec.vehicle} · ${job.note}` : `একসঙ্গে বিল ${bn(rec.no)} · ${rec.vehicle} · ${job.note}`;
         const body = job.kind === 'trip'
@@ -308,7 +313,7 @@ async function syncNow() {
 }
 // অফলাইনে দুই ফোনে একই বিল নম্বর হলে, পরে লেখা বিলটার নম্বর নিজে থেকে বদলায়
 async function fixDuplicates() {
-  for (const store of ['trips', 'settlements']) {
+  for (const store of ['trips', 'settlements', 'robills']) {
     const seen = new Map();
     for (const r of live(store).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))) {
       if (seen.has(r.no) && r.createdDev === cfg.deviceId) {
@@ -334,12 +339,12 @@ async function updSync() {
 /* ---------- স্ক্রিন ---------- */
 const view = () => $('#view');
 let curRoute = '';
-function refreshView() { if (/^(home|ledger|trip|bill)/.test(curRoute) || curRoute === '') route(); else if (/^settings/.test(curRoute)) loadDevices(); }
+function refreshView() { if (/^(home|ledger|trip|bill|ros|ro\/|robill|parties)/.test(curRoute) || curRoute === '') route(); else if (/^settings/.test(curRoute)) loadDevices(); }
 function nav(n) { document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.n === n)); }
 function route() {
   const vm = location.hash.match(/^#verify=([^&]+)(?:&a=([\d-]+))?/);
   if (vm) { history.replaceState(null, '', location.pathname + '#verify?c=' + encodeURIComponent(decodeURIComponent(vm[1])) + (vm[2] ? '&a=' + vm[2] : '')); }
-  const h = location.hash.slice(1) || 'home'; curRoute = h;
+  const h = location.hash.slice(1) || 'ros'; curRoute = h;
   const [path, qs] = h.split('?'); const [p0, p1] = path.split('/'); const q = new URLSearchParams(qs || '');
   if (p0 !== 'verify') stopScan();
   $('#coName').textContent = heading().company; fillLists(); updSync();
@@ -358,6 +363,15 @@ function route() {
     case 'bill': nav('settle'); return scrBill(S.settlements.get(p1));
     case 'settings': nav('settings'); return scrSettings();
     case 'verify': nav('verify'); return scrVerify(q.get('c') || '', q.get('a') || '');
+    case 'ros': nav('ros'); return scrRoList();
+    case 'ronew': nav('ros'); return scrRoForm(null);
+    case 'roedit': nav('ros'); return scrRoForm(S.ros.get(p1));
+    case 'ro': nav('ros'); return scrRo(S.ros.get(p1));
+    case 'load': nav('ros'); return scrLoadForm(null, q);
+    case 'loadedit': nav('ros'); return scrLoadForm(S.loads.get(p1), q);
+    case 'robill': nav('ros'); return scrRoBill(S.robills.get(p1));
+    case 'parties': nav('ros'); return scrParties();
+    case 'party': nav('ros'); return p1 === 'new' ? scrParty(null, q) : scrParty(S.parties.get(p1), q);
     default: nav('home'); return scrHome(q.get('s') || '', q.get('m') || '');
   }
 }
@@ -367,6 +381,7 @@ function findByCode(code) {
   const c = vcNorm(code); if (c.length !== 8) return null;
   for (const t of S.trips.values()) if (vcOf(t.id) === c) return { kind: 'trip', r: t };
   for (const x of S.settlements.values()) if (vcOf(x.id) === c) return { kind: 'settle', r: x };
+  for (const x of S.robills.values()) if (vcOf(x.id) === c) return { kind: 'robill', r: x };
   return null;
 }
 function verdict(code, aKey) {
@@ -376,7 +391,7 @@ function verdict(code, aKey) {
   const card = (ok, inner) => `<div class="card ${ok ? 'bd-g' : 'bd-r'}" style="gap:8px">${inner}</div>`;
   const lines = a => a.map(l => `<div style="font-size:15px">${l}</div>`).join('');
   if (!f) return card(false, head(false, 'নকল বিল — এই নম্বরের কোনো বিল আমাদের খাতায় নেই') + '<div>নম্বরটা ঠিক টাইপ হয়েছে কিনা একবার দেখে নিন।</div>');
-  const { kind, r } = f; const out = [];
+  const { kind, r } = f; if (kind === 'robill') return roVerdict(r, aKey); const out = [];
   const mism = aKey && aKey !== amtKey(kind, r);
   if (kind === 'trip') out.push(`বিল নং <b>${bn(r.no)}</b> · ${fmtD(r.date)} · <b>${esc(r.vehicle)}</b>`, `${esc(r.from)} → ${esc(r.to)}`, `ভাড়া ${rs(r.freight)} · অ্যাডভান্স ${rs(r.advance)} · পেনাল্টি ${rs(r.penalty)}`, `<b>আসল বাকি পাওনা: ${rs(net(r))}</b>`);
   else out.push(`একসঙ্গে বিল নং <b>${bn(r.no)}</b> · ${fmtD(r.date)} · <b>${esc(r.vehicle)}</b>`, `${r.from ? fmtD(r.from) + ' থেকে ' + fmtD(r.to) + ' · ' : ''}${bn((r.tripIds || []).length)}টা ভাড়া`, `<b>আসল হিসাব: মোট পাওনা ${rs(r.total)} · দেওয়া ${rs(r.paid)} · ${statusOf(r.carry).cls === 'g' ? 'সব মিটে গেছে' : statusOf(r.carry).text + ' ' + rs(Math.abs(r.carry))}</b>`);
@@ -398,7 +413,7 @@ let scanStream = null;
 function stopScan() { if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; } }
 function scrVerify(code, aKey) {
   setTitle('বিল যাচাই'); stopScan();
-  const noBook = !cfg.scriptUrl && !S.trips.size && !S.settlements.size;
+  const noBook = !cfg.scriptUrl && !S.trips.size && !S.settlements.size && !S.robills.size;
   view().innerHTML = `<div class="mut">গাড়ির মালিক কোনো বিল দেখিয়ে টাকা চাইলে এখানে যাচাই করুন। অ্যাপ কাগজের লেখা নয়, নিজের খাতার আসল রেকর্ড দেখায়।</div>
 <button class="btn p" id="scan">📷 QR স্ক্যান করুন</button>
 <div id="cam" style="display:none;flex-direction:column;gap:8px"><video id="vid" playsinline muted style="width:100%;border-radius:12px;background:#000"></video><button class="btn" id="stop">ক্যামেরা বন্ধ করুন</button></div>
@@ -758,6 +773,7 @@ ${own ? (() => { const hh = S.shared.get('heading') || {}; const w = hh.wm === u
 <input type="file" id="wmFile" accept="image/*" style="display:none">
 <button class="btn s" id="wmNo">জলছাপ লাগবে না</button>
 </div>`; })() : ''}
+${own ? rulesSettingsHTML() : ''}
 <div class="sec">আপনি</div>
 <div class="card"><div class="row"><span><b>${esc(cfg.name)}</b> · ${own ? 'মালিক' : 'ম্যানেজার'}</span><button class="btn s" id="rn">নাম বদলান</button></div></div>
 </div><div style="display:flex;flex-direction:column;gap:14px">
@@ -771,7 +787,7 @@ ${own && cfg.scriptUrl ? `<div class="sec">মোবাইল যুক্ত �
     const g = toEn($('#h4').value).toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (g && g.length !== 15) { if (!confirm(`GST নম্বরে ১৫টা অক্ষর থাকে, আপনি লিখেছেন ${bn(g.length)}টা।\nতবুও সেভ করবেন?`)) return; }
     await save('shared', { ...(S.shared.get('heading') || {}), id: 'heading', company: $('#h1').value.trim(), owner: $('#h2').value.trim(), addr: $('#h3').value.trim(), gst: g }); toast('হেডিং সেভ হয়েছে'); route(); };
-  if (own) { bindSig(); bindWm(); }
+  if (own) { bindSig(); bindWm(); bindRules(); }
   $('#rn').onclick = async () => { const n = prompt('নতুন নাম', cfg.name); if (n && n.trim()) { cfg.name = n.trim(); await saveCfg(); route(); } };
   const st2 = $('#st2'); if (st2) st2.textContent = lastSync ? 'শেষ সিঙ্ক ' + fmtT(lastSync) : '';
   const sn = $('#sn'); if (sn) sn.onclick = () => { syncNow(); toast('সিঙ্ক শুরু হয়েছে'); };
@@ -873,6 +889,311 @@ async function loadDevices() {
   } catch (e) { box.innerHTML = '<div class="mut">নেট নেই — নেট এলে তালিকা দেখা যাবে</div>'; }
 }
 
+
+/* =====================================================================
+   RO বিল — রিলিজ অর্ডার ধরে কাটার ওজনের বিল (অ্যাপ বাংলায়, বিল ইংরেজিতে)
+   ===================================================================== */
+const RULES_DEF = { freightRate: 32, shortRate: 32, allowance: 30, tds: 1, basis: 'k1', round: true, k1: 'ADANI KATA', k2: 'BR KATA', sigName: 'Manoj Kumar Mondal', sigTitle: 'Proprietor', excel: true, qr: true };
+function rules() { return { ...RULES_DEF, ...(S.shared.get('rules') || {}) }; }
+const dEn = iso => { if (!iso) return ''; const [y, m, d] = iso.split('-'); return d + '-' + m + '-' + y; };
+const nfmt = n => { const r = Math.round(n * 100) / 100; return Number.isInteger(r) ? String(r) : r.toFixed(2); };
+const inrEn = n => { const neg = n < 0; const v = Math.abs(n); const r = Math.round(v * 100) / 100; let [i, f] = r.toFixed(2).split('.'); if (i.length > 3) i = i.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + i.slice(-3); return (neg ? '-' : '') + i + (f !== '00' ? '.' + f : ''); };
+const EN1 = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const EN10 = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+function en99(n) { return n < 20 ? EN1[n] : EN10[Math.floor(n / 10)] + (n % 10 ? ' ' + EN1[n % 10] : ''); }
+function wordsEn(n) {
+  n = Math.round(Math.abs(n)); if (!n) return 'Zero';
+  const p = []; const cr = Math.floor(n / 1e7); n %= 1e7; const lk = Math.floor(n / 1e5); n %= 1e5; const th = Math.floor(n / 1e3); n %= 1e3; const h = Math.floor(n / 100); const r = n % 100;
+  if (cr) p.push(wordsEn(cr) + ' Crore'); if (lk) p.push(en99(lk) + ' Lakh'); if (th) p.push(en99(th) + ' Thousand'); if (h) p.push(EN1[h] + ' Hundred'); if (r) p.push(en99(r));
+  return p.join(' ');
+}
+const roLoads = roId => live('loads').filter(l => l.roId === roId).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
+function billedLoadIds() { const s = new Map(); live('robills').forEach(b => (b.loadIds || []).forEach(id => s.set(id, b))); return s; }
+function loadCalc(l, ro) { const n1 = num(l.g1) - num(l.t1), n2 = num(l.g2) - num(l.t2), sh = n1 - n2; const ex = Math.max(0, sh - num(ro.allowance)); return { n1, n2, sh, ex }; }
+function roCalc(ro, loads) {
+  const rows = loads.map(l => ({ l, ...loadCalc(l, ro) }));
+  const T = { g1: 0, t1: 0, n1: 0, g2: 0, t2: 0, n2: 0, sh: 0, ex: 0 };
+  rows.forEach(r => { T.g1 += num(r.l.g1); T.t1 += num(r.l.t1); T.n1 += r.n1; T.g2 += num(r.l.g2); T.t2 += num(r.l.t2); T.n2 += r.n2; T.sh += r.sh; T.ex += r.ex; });
+  const rnd = ro.round === false ? (x => Math.round(x * 100) / 100) : Math.round;
+  const basisNet = ro.basis === 'k2' ? T.n2 : T.n1; const qty = basisNet / 100;
+  const freight = rnd(qty * num(ro.freightRate)); const shortAmt = rnd(T.ex * num(ro.shortRate)); const balance = freight - shortAmt;
+  const tds = rnd(balance * num(ro.tds) / 100); const payable = balance - tds;
+  return { rows, T, basisNet, qty, freight, shortAmt, balance, tds, payable };
+}
+const partyName = id => (S.parties.get(id) || {}).name || '—';
+
+/* ---------- ইংরেজি PDF ---------- */
+function roBillPages(b) {
+  const ro = S.ros.get(b.roId) || {}; const h = heading(); const R = rules();
+  const loads = (b.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted).sort((a, c) => (a.date || '').localeCompare(c.date || '') || (a.createdAt || 0) - (c.createdAt || 0));
+  const C = roCalc(ro, loads); const k1 = ro.k1 || R.k1, k2 = ro.k2 || R.k2;
+  const dates = loads.map(l => l.date).sort();
+  const band = `<div class="band"><div><div class="pc">${esc(h.company)}</div><div class="pa">${esc(h.addr)}</div>${h.gst ? `<div class="pa" style="font-weight:600">GSTIN: ${esc(h.gst)}</div>` : ''}</div><div class="doc"><div class="dt">FREIGHT BILL</div><div class="dn">No. ${b.no}</div><div class="dd">Date: ${dEn(b.date)}</div></div></div><div class="accent"></div>`;
+  const cont = pg => `<div class="band small"><div class="pc">${esc(h.company)}</div><div class="dd">Freight Bill No. ${b.no} · ${esc(partyName(ro.partyId))}</div></div><div class="accent"></div>`;
+  const info = `<div class="info">${ib('BILL TO', esc(partyName(ro.partyId)))}${ib('RELEASE ORDER', esc(ro.roNo || '') + (ro.roDate ? ' dated ' + dEn(ro.roDate) : ''))}${ib('LOADING POINT', esc(ro.loading || '') + (ro.openSale ? ` (Open Sale dt ${dEn(ro.openSale)})` : ''))}${ib('PERIOD · TRUCKS', (dates.length ? dEn(dates[0]) + ' to ' + dEn(dates[dates.length - 1]) : '—') + ' · ' + loads.length + ' trips')}</div>`;
+  const thead = `<thead><tr><th rowspan="2">Sl</th><th rowspan="2">Date</th><th rowspan="2">Truck No</th><th colspan="3" class="g">${esc(k1)} (kg)</th><th colspan="3" class="g">${esc(k2)} (kg)</th><th rowspan="2" class="g">Shortage</th><th rowspan="2">Shortage<br>&gt;${nfmt(num(ro.allowance))}</th></tr><tr><th class="g">Gross</th><th>Tare</th><th>Net</th><th class="g">Gross</th><th>Tare</th><th>Net</th></tr></thead>`;
+  const rows = C.rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="c">${dEn(r.l.date)}</td><td class="l">${esc(r.l.truck)}</td><td>${nfmt(num(r.l.g1))}</td><td>${nfmt(num(r.l.t1))}</td><td class="b">${nfmt(r.n1)}</td><td>${nfmt(num(r.l.g2))}</td><td>${nfmt(num(r.l.t2))}</td><td class="b">${nfmt(r.n2)}</td><td>${nfmt(r.sh)}</td><td>${r.ex ? nfmt(r.ex) : '-'}</td></tr>`);
+  const T = C.T; const totRow = `<tr class="tot"><td colspan="3" class="l">TOTAL</td><td>${nfmt(T.g1)}</td><td>${nfmt(T.t1)}</td><td>${nfmt(T.n1)}</td><td>${nfmt(T.g2)}</td><td>${nfmt(T.t2)}</td><td>${nfmt(T.n2)}</td><td>${nfmt(T.sh)}</td><td>${nfmt(T.ex)}</td></tr>`;
+  const sum = `<table class="st"><thead><tr><th class="l">Particulars</th><th>Qty</th><th>Rate</th><th>Amount (₹)</th></tr></thead><tbody>
+<tr><td class="l">Freight (${esc(ro.basis === 'k2' ? k2 : k1)} net ${inrEn(C.basisNet)} kg)</td><td>${nfmt(C.qty)} qtl</td><td>${nfmt(num(ro.freightRate))}</td><td>${inrEn(C.freight)}</td></tr>
+<tr><td class="l">Less: Shortage above ${nfmt(num(ro.allowance))} kg</td><td>${nfmt(T.ex)} kg</td><td>${nfmt(num(ro.shortRate))}</td><td>- ${inrEn(C.shortAmt)}</td></tr>
+<tr><td class="l"><b>Balance</b></td><td></td><td></td><td><b>${inrEn(C.balance)}</b></td></tr>
+${num(ro.tds) ? `<tr><td class="l">Less: TDS @ ${nfmt(num(ro.tds))}%</td><td></td><td></td><td>- ${inrEn(C.tds)}</td></tr>` : ''}
+<tr class="pay"><td class="l">BALANCE PAYABLE</td><td></td><td></td><td>₹ ${inrEn(C.payable)}</td></tr></tbody></table>`;
+  const qr = R.qr !== false ? vcStrip('robill', b) : '<div></div>';
+  const tail = `<div class="sumrow">${qr}${sum}</div><div class="words" style="text-align:right">Rupees ${wordsEn(C.payable)} Only</div>`;
+  const sigImg = (S.shared.get('heading') || {}).sig;
+  const foot = pn => `<div class="foot"><div class="mut2">Computer generated bill · ${pn}</div><div class="rosig"><div class="for">For ${esc(h.company)}</div><div class="sp">${sigImg ? `<img src="${sigImg}" alt="">` : ''}</div><div class="nm">${esc(R.sigName)}</div>${R.sigTitle ? `<div class="tt">(${esc(R.sigTitle)})</div>` : ''}</div></div><div class="bot"></div>`;
+  const footCont = pn => `<div class="foot"><div class="mut2">Computer generated bill · ${pn}</div>${R.qr !== false ? vcStrip('robill', b) : ''}</div><div class="bot"></div>`;
+  const all = rows.concat([totRow]); const pages = []; let i = 0, page = 1;
+  const build = (pg, chunk, withTail) => `<div class="pg ro">${pg === 1 ? band : cont(pg)}<div class="body">${pg === 1 ? info : ''}<table class="t rt">${thead}<tbody>${chunk.join('')}</tbody></table>${withTail ? tail : ''}</div>${withTail ? foot('{{PN}}') : footCont('{{PN}}')}</div>`;
+  if (!loads.length) return [build(1, [totRow], true).replace('{{PN}}', 'Page 1 of 1')];
+  while (i < all.length) {
+    let n = 1; while (i + n < all.length && fitsPage(build(page, all.slice(i, i + n + 1), false))) n++;
+    const chunk = all.slice(i, i + n); const last = i + n >= all.length;
+    if (last && fitsPage(build(page, chunk, true))) { pages.push(build(page, chunk, true)); break; }
+    if (last) { let m = chunk.length; while (m > 1 && !fitsPage(build(page + 1, chunk.slice(m - 1), true))) m--; const keep = Math.max(1, Math.min(chunk.length - 3, m - 1)); pages.push(build(page, chunk.slice(0, keep), false)); i += keep; page++; continue; }
+    pages.push(build(page, chunk, false)); i += n; page++;
+  }
+  return pages.map((p, k) => p.replace('{{PN}}', `Page ${k + 1} of ${pages.length}`));
+}
+const roBillFile = b => { const ro = S.ros.get(b.roId) || {}; return `FreightBill-${b.no}_${String(ro.roNo || 'RO').replace(/[^A-Za-z0-9]+/g, '-')}`; };
+
+/* ---------- Excel ---------- */
+let xlsxLoading = null;
+function loadXlsx() { if (window.XLSX) return Promise.resolve(); if (!xlsxLoading) xlsxLoading = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/xlsx.mini.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); return xlsxLoading; }
+async function roBillExcel(b) {
+  await loadXlsx();
+  const ro = S.ros.get(b.roId) || {}; const h = heading(); const R = rules(); const k1 = ro.k1 || R.k1, k2 = ro.k2 || R.k2;
+  const loads = (b.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted).sort((a, c) => (a.date || '').localeCompare(c.date || '') || (a.createdAt || 0) - (c.createdAt || 0));
+  const C = roCalc(ro, loads); const T = C.T;
+  const A = [[h.company, '', '', '', '', '', '', '', '', 'FREIGHT BILL No. ' + b.no], [h.addr + (h.gst ? '   GSTIN: ' + h.gst : ''), '', '', '', '', '', '', '', '', 'Date: ' + dEn(b.date)],
+    ['Bill To: ' + partyName(ro.partyId), '', '', '', '', '', 'Release Order: ' + (ro.roNo || '') + (ro.roDate ? ' dated ' + dEn(ro.roDate) : '')],
+    ['Loading Point: ' + (ro.loading || '') + (ro.openSale ? ' (Open Sale dt ' + dEn(ro.openSale) + ')' : '')], [],
+    ['Sl No', 'Date', 'Truck No', k1, '', '', k2, '', '', 'Shortage', 'Shortage >' + nfmt(num(ro.allowance))],
+    ['', '', '', 'Gross Wt', 'Tare Wt', 'Net Wt', 'Gross Wt', 'Tare Wt', 'Net Wt', '', '']];
+  const head = A.length;
+  C.rows.forEach((r, i) => A.push([i + 1, dEn(r.l.date), r.l.truck, num(r.l.g1), num(r.l.t1), r.n1, num(r.l.g2), num(r.l.t2), r.n2, r.sh, r.ex || '-']));
+  A.push(['TOTAL', '', '', T.g1, T.t1, T.n1, T.g2, T.t2, T.n2, T.sh, T.ex], []);
+  A.push(['', '', '', '', 'Particulars', '', '', 'Qty', 'Rate', 'Amount']);
+  A.push(['', '', '', '', 'Freight', '', '', C.qty, num(ro.freightRate), C.freight]);
+  A.push(['', '', '', '', 'Less: Shortage', '', '', T.ex, num(ro.shortRate), C.shortAmt]);
+  A.push(['', '', '', '', 'Balance', '', '', '', '', C.balance]);
+  if (num(ro.tds)) A.push(['', '', '', '', 'Less: TDS @ ' + nfmt(num(ro.tds)) + '%', '', '', '', '', C.tds]);
+  A.push(['', '', '', '', 'BALANCE PAYABLE', '', '', '', '', C.payable], ['Rupees ' + wordsEn(C.payable) + ' Only'], [], ['', '', '', '', '', '', '', 'For ' + h.company], ['', '', '', '', '', '', '', R.sigName + (R.sigTitle ? ' (' + R.sigTitle + ')' : '')]);
+  const ws = XLSX.utils.aoa_to_sheet(A);
+  ws['!merges'] = [{ s: { r: 5, c: 3 }, e: { r: 5, c: 5 } }, { s: { r: 5, c: 6 }, e: { r: 5, c: 8 } }, { s: { r: head + C.rows.length, c: 0 }, e: { r: head + C.rows.length, c: 2 } }];
+  ws['!cols'] = [6, 11, 13, 9, 9, 9, 9, 9, 9, 9, 11].map(w => ({ wch: w }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Freight Bill');
+  return new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+/* ---------- পাতা: RO তালিকা ---------- */
+function scrRoList() {
+  setTitle('RO বিল');
+  const bl = billedLoadIds();
+  const ros = live('ros').sort((a, b) => (b.roDate || '').localeCompare(a.roDate || '') || (b.createdAt || 0) - (a.createdAt || 0));
+  view().innerHTML = `<div class="g2"><a class="btn o" href="#ronew">+ নতুন RO</a><a class="btn" href="#parties">পার্টি</a></div>
+${ros.length ? `<div class="list">${ros.map(ro => { const ls = roLoads(ro.id); const open = ls.filter(l => !bl.has(l.id)).length;
+    return `<a class="item" href="#ro/${ro.id}"><span style="display:flex;flex-direction:column"><b>${esc(ro.roNo)}</b><span class="mut">${esc(partyName(ro.partyId))} · ${esc(ro.loading || '')}</span><span class="mut">${bn(ls.length)}টা গাড়ি${open ? ` · <span style="color:var(--red);font-weight:600">বিল হয়নি ${bn(open)}টা</span>` : ls.length ? ' · <span style="color:var(--green);font-weight:600">সব বিল হয়েছে</span>' : ''}</span></span><span class="mut">${fmtD(ro.roDate)}</span></a>`; }).join('')}</div>`
+    : '<div class="card">এখনও কোনো RO লেখা হয়নি। "+ নতুন RO" চেপে প্রথম RO লিখুন — তারপর তাতে গাড়ির ওজন লিখবেন।</div>'}`;
+}
+
+/* ---------- পাতা: নতুন/বদল RO ---------- */
+function scrRoForm(ro) {
+  const isNew = !ro; const R = rules();
+  const d = ro || { roNo: '', roDate: today(), loading: '', openSale: '', partyId: '', freightRate: R.freightRate, shortRate: R.shortRate, allowance: R.allowance, tds: R.tds, k1: R.k1, k2: R.k2, basis: R.basis, round: R.round };
+  setTitle(isNew ? 'নতুন রিলিজ অর্ডার (RO)' : 'RO বদলান');
+  const ps = live('parties').sort((a, b) => a.name.localeCompare(b.name));
+  const v = x => esc(x ?? '');
+  view().innerHTML = `<div class="wide2"><div style="display:flex;flex-direction:column;gap:12px"><div class="card">
+<div class="g2"><label class="f" for="o1">RO নম্বর<input class="i" id="o1" value="${v(d.roNo)}" placeholder="RO/43048/1688072"></label><label class="f" for="o2">RO-র তারিখ<input class="i" type="date" id="o2" value="${v(d.roDate)}"></label></div>
+<label class="f" for="o3">মাল কোথা থেকে উঠছে (লোডিং পয়েন্ট — ইংরেজিতে)<input class="i" id="o3" value="${v(d.loading)}" placeholder="FCI ADANI CELO BANDEL"></label>
+<label class="f" for="o4">Open Sale তারিখ (না থাকলে ফাঁকা)<input class="i" type="date" id="o4" value="${v(d.openSale)}"></label>
+<label class="f" for="o5">পার্টি (যাদের বিল দেওয়া হবে)<select class="i" id="o5"><option value="">— বাছুন —</option>${ps.map(p => `<option value="${p.id}" ${p.id === d.partyId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__new">+ নতুন পার্টি</option></select></label>
+</div></div><div style="display:flex;flex-direction:column;gap:12px">
+<div class="sec">এই RO-র দর <span class="mut" style="font-weight:400">(বিলের নিয়ম থেকে বসানো — দরকারে বদলান)</span></div>
+<div class="card">
+<div class="g2"><label class="f" for="p1">ভাড়ার দর (₹/কুইন্টাল)<input class="i" id="p1" inputmode="decimal" value="${v(d.freightRate)}"></label><label class="f" for="p2">শর্টেজের দর (₹/কেজি)<input class="i" id="p2" inputmode="decimal" value="${v(d.shortRate)}"></label></div>
+<div class="g2"><label class="f" for="p3">শর্টেজ ছাড় (কেজি/গাড়ি)<input class="i" id="p3" inputmode="decimal" value="${v(d.allowance)}"></label><label class="f" for="p4">TDS (%)<input class="i" id="p4" inputmode="decimal" value="${v(d.tds)}"></label></div>
+<div class="g2"><label class="f" for="p5">প্রথম কাটার নাম<input class="i" id="p5" value="${v(d.k1)}"></label><label class="f" for="p6">দ্বিতীয় কাটার নাম<input class="i" id="p6" value="${v(d.k2)}"></label></div>
+<label class="f" for="p7">ভাড়া কোন কাটার ওজনে<select class="i" id="p7"><option value="k1" ${d.basis !== 'k2' ? 'selected' : ''}>প্রথম কাটা (মাল ওঠা)</option><option value="k2" ${d.basis === 'k2' ? 'selected' : ''}>দ্বিতীয় কাটা (মাল নামা)</option></select></label>
+</div>
+<button class="btn p" id="sv">RO সেভ করুন</button>
+<div class="mut" style="text-align:center">পার্টির নিজের TDS % থাকলে পার্টি বাছলেই সেটা বসে যাবে</div></div></div>`;
+  $('#o5').onchange = () => { const val = $('#o5').value; if (val === '__new') { sessionStorage.setItem('roDraft', JSON.stringify(read())); location.hash = '#party/new?back=ro'; return; } const p = S.parties.get(val); if (p && p.tds !== '' && p.tds != null) $('#p4').value = p.tds; };
+  const read = () => ({ roNo: $('#o1').value.trim(), roDate: $('#o2').value, loading: $('#o3').value.trim(), openSale: $('#o4').value, partyId: $('#o5').value === '__new' ? '' : $('#o5').value, freightRate: num($('#p1').value), shortRate: num($('#p2').value), allowance: num($('#p3').value), tds: num($('#p4').value), k1: $('#p5').value.trim() || R.k1, k2: $('#p6').value.trim() || R.k2, basis: $('#p7').value });
+  const draft = isNew && sessionStorage.getItem('roDraft'); if (draft) { try { const x = JSON.parse(draft); sessionStorage.removeItem('roDraft'); if (x.roNo) $('#o1').value = x.roNo; if (x.loading) $('#o3').value = x.loading; if (x.roDate) $('#o2').value = x.roDate; if (x.openSale) $('#o4').value = x.openSale; const lastP = sessionStorage.getItem('newParty'); if (lastP) { $('#o5').value = lastP; sessionStorage.removeItem('newParty'); const p = S.parties.get(lastP); if (p && p.tds !== '' && p.tds != null) $('#p4').value = p.tds; } } catch (e) {} }
+  $('#sv').onclick = async () => {
+    const x = read(); if (!x.roNo) return toast('RO নম্বর লিখুন'); if (!x.partyId) return toast('পার্টি বাছুন'); if (!x.freightRate) return toast('ভাড়ার দর লিখুন');
+    const rec = isNew ? { id: uid(), ...x, createdBy: cfg.name, createdAt: Date.now(), createdDev: cfg.deviceId } : { ...ro, ...x, editedBy: cfg.name };
+    await save('ros', rec); toast('RO সেভ হয়েছে'); location.hash = '#ro/' + rec.id;
+  };
+}
+
+/* ---------- পাতা: RO-র ভেতর ---------- */
+function scrRo(ro) {
+  if (!ro || ro.deleted) { setTitle('RO'); view().innerHTML = '<div class="card">RO পাওয়া যায়নি।</div>'; return; }
+  setTitle('RO ' + ro.roNo);
+  const ls = roLoads(ro.id); const bl = billedLoadIds(); const open = ls.filter(l => !bl.has(l.id));
+  const C = roCalc(ro, ls); const Co = roCalc(ro, open);
+  const bills = live('robills').filter(b => b.roId === ro.id).sort((a, b) => b.no - a.no);
+  view().innerHTML = `<div class="card"><div class="row"><b style="font-size:17px">${esc(ro.roNo)}</b><a class="btn s" href="#roedit/${ro.id}">বদলান</a></div>
+<div class="mut">${fmtD(ro.roDate)} · ${esc(partyName(ro.partyId))}</div><div class="mut">${esc(ro.loading || '')}${ro.openSale ? ' · Open Sale ' + fmtD(ro.openSale) : ''}</div>
+<div class="mut">ভাড়া ₹${bn(nfmt(num(ro.freightRate)))}/কুইন্টাল · শর্টেজ ₹${bn(nfmt(num(ro.shortRate)))}/কেজি · ছাড় ${bn(nfmt(num(ro.allowance)))} কেজি · TDS ${bn(nfmt(num(ro.tds)))}%</div></div>
+<a class="btn o" href="#load/new?ro=${ro.id}">+ গাড়ির ওজন লিখুন</a>
+<div class="card sum" style="gap:4px;font-size:14px"><div><span>গাড়ি</span><b>${bn(ls.length)}টা</b></div><div><span>${esc(ro.basis === 'k2' ? ro.k2 : ro.k1)} মোট Net</span><span>${bn(nfmt(C.basisNet))} কেজি = ${bn(nfmt(C.qty))} কুইন্টাল</span></div>
+<div><span>ভাড়া</span><span>${rs(C.freight)}</span></div><div class="minus"><span>− শর্টেজ ${bn(nfmt(C.T.ex))} কেজি</span><span>${rs(C.shortAmt)}</span></div><div class="minus"><span>− TDS</span><span>${rs(C.tds)}</span></div><div class="tot"><span>দেয় (সব গাড়ি)</span><span>${rs(C.payable)}</span></div></div>
+${open.length ? `<div class="card bd-r" style="gap:8px"><div class="row"><b>বিল হয়নি ${bn(open.length)}টা গাড়ি</b><span style="font-weight:700">${rs(Co.payable)}</span></div>
+<label class="f" for="bd">বিলের তারিখ<input class="i" type="date" id="bd" value="${today()}"></label><button class="btn p" id="mk">এই ${bn(open.length)}টা গাড়ির বিল বানান</button></div>` : ls.length ? '<div class="card bd-g"><b style="color:var(--green)">✓ সব গাড়ির বিল হয়ে গেছে</b></div>' : ''}
+${bills.length ? `<div class="sec">এই RO-র বিল</div><div class="list">${bills.map(b => { const Cb = roCalc(ro, (b.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted)); return `<a class="item" href="#robill/${b.id}"><span>বিল নং ${bn(b.no)} · ${fmtD(b.date)}<br><span class="mut">${bn((b.loadIds || []).length)}টা গাড়ি</span></span><b>${rs(Cb.payable)}</b></a>`; }).join('')}</div>` : ''}
+<div class="sec">গাড়ির তালিকা</div>
+${ls.length ? `<div class="list">${ls.map((l, i) => { const c = loadCalc(l, ro); const b = bl.get(l.id); return `<a class="item" href="#loadedit/${l.id}"><span style="display:flex;flex-direction:column"><span><b>${bn(i + 1)}.</b> ${esc(l.truck)} · ${fmtD(l.date)}</span><span class="mut">Net ${bn(nfmt(c.n1))} / ${bn(nfmt(c.n2))} কেজি${b ? ` · <span style="color:var(--green)">বিল নং ${bn(b.no)}</span>` : ''}</span></span><span style="text-align:right;white-space:nowrap"><span class="mut">শর্টেজ ${bn(nfmt(c.sh))}</span>${c.ex ? `<br><b style="color:var(--red)">${bn(nfmt(c.ex))} কেজি বেশি</b>` : ''}</span></a>`; }).join('')}</div>` : '<div class="card mut">এখনও কোনো গাড়ি লেখা হয়নি</div>'}`;
+  const mk = $('#mk'); if (mk) mk.onclick = async () => {
+    if (!confirm(`${bn(open.length)}টা গাড়ির বিল বানাবেন?\nদেয় ${rs(Co.payable)}`)) return;
+    mk.disabled = true; const rec = { id: uid(), no: nextNo('robills'), roId: ro.id, loadIds: open.map(l => l.id), date: $('#bd').value || today(), createdBy: cfg.name, createdAt: Date.now(), createdDev: cfg.deviceId };
+    await save('robills', rec); await queueMail('robill', rec.id, `বিল বানিয়েছেন ${cfg.name}`); toast('বিল তৈরি হয়েছে'); location.hash = '#robill/' + rec.id;
+  };
+}
+
+/* ---------- পাতা: গাড়ির ওজন লেখা ---------- */
+const LOAD_FIELDS = [['date', 'তারিখ'], ['truck', 'গাড়ির নম্বর'], ['g1', 'প্রথম কাটা Gross'], ['t1', 'প্রথম কাটা Tare'], ['g2', 'দ্বিতীয় কাটা Gross'], ['t2', 'দ্বিতীয় কাটা Tare']];
+function scrLoadForm(l, q) {
+  const isNew = !l; if (l && l.deleted) l = null;
+  const roId = l ? l.roId : (q && q.get('ro')) || ''; const ro = S.ros.get(roId);
+  const ros = live('ros').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const last = sessionStorage.getItem('lastLoadDate');
+  const d = l || { roId, date: (q && q.get('d')) || last || today(), truck: '', g1: '', t1: '', g2: '', t2: '' };
+  const serial = l ? roLoads(l.roId).findIndex(x => x.id === l.id) + 1 : roLoads(roId).length + 1;
+  setTitle(isNew ? 'গাড়ির ওজন লেখা' : 'গাড়ির ওজন বদলান');
+  const v = x => esc(x ?? ''); const R = rules(); const k1 = ro ? ro.k1 : R.k1, k2 = ro ? ro.k2 : R.k2;
+  const billed = l && billedLoadIds().get(l.id);
+  view().innerHTML = `<div class="mut">${isNew ? 'লিখছেন' : 'বদলাচ্ছেন'}: ${esc(cfg.name)} · লাইন নং ${bn(serial)}</div>
+${billed ? `<div class="card warn">এই গাড়ি বিল নং ${bn(billed.no)}-এ আছে। বদলালে সেই বিলের হিসাবও বদলে যাবে — নতুন PDF পাঠাতে হবে।</div>` : ''}
+<div class="wide2"><div style="display:flex;flex-direction:column;gap:12px">
+<label class="f" for="l0">কোন RO<select class="i" id="l0">${ros.map(r => `<option value="${r.id}" ${r.id === d.roId ? 'selected' : ''}>${esc(r.roNo)} · ${esc(partyName(r.partyId))}</option>`).join('')}</select></label>
+<div class="g2"><label class="f" for="l1">তারিখ<input class="i" type="date" id="l1" value="${v(d.date)}"></label><label class="f" for="l2">গাড়ির নম্বর<input class="i" id="l2" list="dlTruck" value="${v(d.truck)}" autocapitalize="characters" placeholder="WB41D-0191"></label></div>
+<div class="sec" id="k1h">${esc(k1)} (মাল ওঠা)</div>
+<div class="card"><div class="g2"><label class="f" for="a1">Gross (কেজি)<input class="i" id="a1" inputmode="decimal" value="${v(d.g1)}"></label><label class="f" for="a2">Tare (কেজি)<input class="i" id="a2" inputmode="decimal" value="${v(d.t1)}"></label></div>
+<div><div class="mut" style="margin-bottom:4px">Net (নিজে হিসাব)</div><div class="autov" id="n1"></div></div></div>
+</div><div style="display:flex;flex-direction:column;gap:12px">
+<div class="sec" id="k2h">${esc(k2)} (মাল নামা)</div>
+<div class="card"><div class="g2"><label class="f" for="b1">Gross (কেজি)<input class="i" id="b1" inputmode="decimal" value="${v(d.g2)}"></label><label class="f" for="b2">Tare (কেজি)<input class="i" id="b2" inputmode="decimal" value="${v(d.t2)}"></label></div>
+<div><div class="mut" style="margin-bottom:4px">Net (নিজে হিসাব)</div><div class="autov" id="n2"></div></div></div>
+<div class="card" id="shc" style="gap:6px"></div>
+<div class="g2"><button class="btn" id="sv1">সেভ করুন</button>${isNew ? '<button class="btn p" id="sv2">সেভ, পরের গাড়ি</button>' : '<span></span>'}</div>
+${isNew ? '<div class="mut" style="text-align:center">"পরের গাড়ি" চাপলে RO আর তারিখ একই থাকবে, শুধু গাড়ি আর ওজন নতুন করে লিখবেন</div>' : ''}
+${!isNew && isOwner() && !billed ? '<button class="btn d" id="del">🗑 এই গাড়ির লাইন মুছুন</button>' : ''}
+${!isNew && (l.history || []).length ? `<div class="sec">কে লিখেছে, কে বদলেছে</div><div class="card" style="gap:10px">${(l.history || []).slice().reverse().map(h => h.kind === 'new' ? `<div class="hist"><div class="mut">${fmtT(h.at)}</div><div><b>${esc(h.by)}</b> লিখেছেন</div></div>` : `<div class="hist"><div class="mut">${fmtT(h.at)}</div><div><b>${esc(h.by)}</b> বদলেছেন — ${esc(h.field)}: <s>${esc(h.old)}</s> → <b>${esc(h.new)}</b></div></div>`).join('')}</div>` : ''}
+</div></div>`;
+  $('#dlTruck') || document.body.insertAdjacentHTML('beforeend', '<datalist id="dlTruck"></datalist>');
+  $('#dlTruck').innerHTML = [...new Set(live('loads').map(x => x.truck))].map(t => `<option value="${esc(t)}">`).join('');
+  const calc = () => {
+    const r = S.ros.get($('#l0').value) || {}; $('#k1h').textContent = (r.k1 || R.k1) + ' (মাল ওঠা)'; $('#k2h').textContent = (r.k2 || R.k2) + ' (মাল নামা)';
+    const x = { g1: $('#a1').value, t1: $('#a2').value, g2: $('#b1').value, t2: $('#b2').value }; const c = loadCalc(x, r);
+    const has1 = num(x.g1) && num(x.t1), has2 = num(x.g2) && num(x.t2);
+    $('#n1').textContent = has1 ? bn(nfmt(c.n1)) + ' কেজি' : '—'; $('#n2').textContent = has2 ? bn(nfmt(c.n2)) + ' কেজি' : '—';
+    const fq = (r.basis === 'k2' ? c.n2 : c.n1) / 100;
+    $('#shc').className = 'card ' + (c.ex ? 'bd-r' : 'bd-g');
+    $('#shc').innerHTML = has1 && has2 ? `<div class="row"><span>শর্টেজ</span><b>${bn(nfmt(c.sh))} কেজি</b></div><div class="row"><span>ছাড় ${bn(nfmt(num(r.allowance)))} কেজির বেশি</span><b style="color:${c.ex ? 'var(--red)' : 'var(--green)'}">${bn(nfmt(c.ex))} কেজি</b></div><div class="row" style="border-top:1px dashed #9aa0a8;padding-top:6px"><span>এই গাড়িতে শর্টেজ কাটা যাবে</span><b style="color:${c.ex ? 'var(--red)' : 'var(--green)'}">${rs(c.ex * num(r.shortRate))}</b></div><div class="mut">${bn(nfmt(c.ex))} কেজি × ₹${bn(nfmt(num(r.shortRate)))} · ভাড়া হবে ${bn(nfmt(fq))} কুইন্টাল × ₹${bn(nfmt(num(r.freightRate)))} = ${rs(fq * num(r.freightRate))}</div>` : '<div class="mut">দুই কাটার ওজন লিখলে শর্টেজ নিজে থেকে হিসাব হবে</div>';
+  };
+  ['a1', 'a2', 'b1', 'b2'].forEach(id => $('#' + id).oninput = calc); $('#l0').onchange = calc; calc();
+  const doSave = async next => {
+    const nv = { roId: $('#l0').value, date: $('#l1').value, truck: toEn($('#l2').value).toUpperCase().replace(/\s+/g, '').trim(), g1: num($('#a1').value), t1: num($('#a2').value), g2: num($('#b1').value), t2: num($('#b2').value) };
+    if (!nv.roId) return toast('আগে একটা RO লিখুন'); if (!nv.date) return toast('তারিখ দিন'); if (!nv.truck) return toast('গাড়ির নম্বর লিখুন');
+    if (!nv.g1 || !nv.t1 || !nv.g2 || !nv.t2) return toast('দুই কাটার Gross আর Tare চারটেই লিখুন');
+    if (nv.t1 >= nv.g1 || nv.t2 >= nv.g2) return toast('Tare-এর ওজন Gross-এর চেয়ে কম হওয়া উচিত — দেখে নিন');
+    let rec;
+    if (isNew) rec = { id: uid(), ...nv, createdBy: cfg.name, createdAt: Date.now(), createdDev: cfg.deviceId, history: [{ at: Date.now(), by: cfg.name, kind: 'new' }] };
+    else { const ch = []; LOAD_FIELDS.forEach(([k, lbl]) => { if (String(l[k] ?? '') !== String(nv[k] ?? '')) ch.push({ at: Date.now(), by: cfg.name, field: lbl, old: k === 'date' ? fmtD(l[k]) : String(l[k] ?? ''), new: k === 'date' ? fmtD(nv[k]) : String(nv[k]) }); });
+      if (!ch.length && l.roId === nv.roId) { toast('কিছু বদলানো হয়নি'); location.hash = '#ro/' + l.roId; return; }
+      rec = { ...l, ...nv, history: (l.history || []).concat(ch) }; }
+    await save('loads', rec); sessionStorage.setItem('lastLoadDate', nv.date);
+    if (billed) await queueMail('robill', billed.id, `গাড়ির ওজন বদলেছেন ${cfg.name}`);
+    toast('সেভ হয়েছে');
+    if (next) { scrLoadForm(null, new URLSearchParams('ro=' + nv.roId + '&d=' + nv.date)); history.replaceState(null, '', '#load/new?ro=' + nv.roId); $('#l2').focus(); }
+    else location.hash = '#ro/' + nv.roId;
+  };
+  $('#sv1').onclick = () => doSave(false); const s2 = $('#sv2'); if (s2) s2.onclick = () => doSave(true);
+  const del = $('#del'); if (del) del.onclick = async () => { if (!twiceSure(serial, 'গাড়ির লাইন')) return; await save('loads', { ...l, deleted: true, history: (l.history || []).concat([{ at: Date.now(), by: cfg.name, field: 'লাইন', old: 'ছিল', new: 'মোছা' }]) }); toast('মুছে ফেলা হয়েছে'); location.hash = '#ro/' + l.roId; };
+}
+
+/* ---------- পাতা: বিল ---------- */
+function scrRoBill(b) {
+  if (!b || b.deleted) { setTitle('বিল'); view().innerHTML = '<div class="card">বিলটা পাওয়া যায়নি বা মুছে ফেলা হয়েছে।</div>'; return; }
+  const ro = S.ros.get(b.roId) || {}; const loads = (b.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted); const C = roCalc(ro, loads); const R = rules();
+  setTitle('বিল নং ' + bn(b.no));
+  view().innerHTML = `<div class="card bd-g"><div class="row"><b style="font-size:17px">${esc(partyName(ro.partyId))}</b><span class="mut">${fmtD(b.date)}</span></div>
+<div class="mut">RO ${esc(ro.roNo)} · ${bn(loads.length)}টা গাড়ি · বানিয়েছেন ${esc(b.createdBy)}</div>
+<div class="sum" style="display:flex;flex-direction:column;gap:5px;font-size:14px"><div><span>ভাড়া (${bn(nfmt(C.qty))} কুইন্টাল × ₹${bn(nfmt(num(ro.freightRate)))})</span><span>${rs(C.freight)}</span></div>
+<div class="minus"><span>− শর্টেজ (${bn(nfmt(C.T.ex))} কেজি × ₹${bn(nfmt(num(ro.shortRate)))})</span><span>${rs(C.shortAmt)}</span></div><div><span>বাকি</span><span>${rs(C.balance)}</span></div>
+<div class="minus"><span>− TDS ${bn(nfmt(num(ro.tds)))}%</span><span>${rs(C.tds)}</span></div><div class="tot" style="color:var(--green)"><span>দেয় (Balance Payable)</span><span>${rs(C.payable)}</span></div></div></div>
+<button class="btn w" id="sh" disabled>PDF তৈরি হচ্ছে…</button>
+<div class="g2"><button class="btn" id="dl">PDF নামান</button>${R.excel !== false ? '<button class="btn" id="xl">Excel নামান</button>' : '<span></span>'}</div>
+<a class="btn" href="#ro/${b.roId}">RO-তে ফিরুন</a>
+${isOwner() ? '<button class="btn d" id="del">🗑 বিলটা মুছুন</button><div class="mut">মুছলে গাড়িগুলো আবার "বিল হয়নি" তালিকায় ফিরে যাবে।</div>' : ''}`;
+  let blob = null; const name = roBillFile(b) + '.pdf';
+  makePdf(roBillPages(b)).then(x => { blob = x; const sh = $('#sh'); if (sh) { sh.disabled = false; sh.textContent = 'PDF → WhatsApp'; } }).catch(() => { const sh = $('#sh'); if (sh) sh.textContent = 'PDF তৈরি হয়নি'; });
+  $('#sh').onclick = () => blob && shareFile(blob, name, (S.parties.get(ro.partyId) || {}).phone);
+  $('#dl').onclick = async () => download(blob || await makePdf(roBillPages(b)), name);
+  const xl = $('#xl'); if (xl) xl.onclick = async () => { try { download(await roBillExcel(b), roBillFile(b) + '.xlsx'); } catch (e) { toast('Excel তৈরি হয়নি'); } };
+  const del = $('#del'); if (del) del.onclick = async () => { if (!twiceSure(b.no, 'RO')) return; await save('robills', { ...b, deleted: true, deletedBy: cfg.name, deletedAt: Date.now() }); toast('বিল মুছে ফেলা হয়েছে'); location.hash = '#ro/' + b.roId; };
+}
+
+/* ---------- পাতা: পার্টি ---------- */
+function scrParties() {
+  setTitle('পার্টি');
+  const ps = live('parties').sort((a, b) => a.name.localeCompare(b.name));
+  view().innerHTML = `<a class="btn o" href="#party/new">+ নতুন পার্টি</a><div class="list">${ps.map(p => `<a class="item" href="#party/${p.id}"><span><b>${esc(p.name)}</b>${p.phone ? `<br><span class="mut">${esc(p.phone)}</span>` : ''}</span><span class="mut">${bn(live('ros').filter(r => r.partyId === p.id).length)}টা RO</span></a>`).join('') || '<div class="item mut">এখনও কোনো পার্টি নেই</div>'}</div>`;
+}
+function scrParty(p, q) {
+  const isNew = !p; const d = p || { name: '', phone: '', pan: '', tds: '' }; const v = x => esc(x ?? '');
+  setTitle(isNew ? 'নতুন পার্টি' : 'পার্টি');
+  view().innerHTML = `<div class="sec">বিলে যে নাম ছাপা হবে (ইংরেজিতে)</div>
+<div class="card"><label class="f" for="y1">পার্টির নাম (বিলে ঠিক যেমন ছাপা হবে)<input class="i" id="y1" value="${v(d.name)}" placeholder="B R GRAINS PVT LTD" autocapitalize="characters"></label>
+<div class="mut" style="margin-top:-4px">একটাই ঘর — যেভাবে লিখবেন, বিলে "BILL TO"-র নিচে হুবহু সেভাবেই ছাপা হবে।</div>
+<div class="g2"><label class="f" for="y2">ফোন / WhatsApp<input class="i" id="y2" inputmode="tel" value="${v(d.phone)}"></label><label class="f" for="y3">PAN (ঐচ্ছিক)<input class="i" id="y3" value="${v(d.pan)}" autocapitalize="characters"></label></div></div>
+<div class="sec">এই পার্টির TDS</div>
+<div class="card"><label class="f" for="y4">TDS (%) — ফাঁকা রাখলে বিলের নিয়মের হার<input class="i" id="y4" inputmode="decimal" value="${v(d.tds)}"></label>
+<div class="mut">এই পার্টির জন্য নতুন RO খুললে এই হার নিজে বসবে। কত % লাগবে তা আপনার CA-র কাছ থেকে জেনে নিন।</div></div>
+<button class="btn p" id="sv">সেভ করুন</button>`;
+  $('#sv').onclick = async () => {
+    const name = $('#y1').value.trim(); if (!name) return toast('পার্টির নাম লিখুন');
+    const t = $('#y4').value.trim(); const rec = { ...(p || { id: uid(), createdAt: Date.now() }), name, phone: $('#y2').value.trim(), pan: $('#y3').value.trim().toUpperCase(), tds: t === '' ? '' : num(t) };
+    await save('parties', rec); toast('সেভ হয়েছে');
+    if (q && q.get('back') === 'ro') { sessionStorage.setItem('newParty', rec.id); location.hash = '#ronew'; } else location.hash = '#parties';
+  };
+}
+
+/* ---------- সেটিং: বিলের নিয়ম ---------- */
+function rulesSettingsHTML() {
+  const R = rules(); const v = x => esc(x ?? '');
+  return `<div class="sec">RO বিলের নিয়ম</div><div class="card">
+<div class="mut">নতুন RO খুললে এগুলো নিজে থেকে বসে যাবে। কোনো RO-তে আলাদা হলে সেই RO-তে বদলে নেবেন। কোম্পানির নাম, ঠিকানা আর GST বিলে ইংরেজিতে ছাপা হয় — উপরের "বিলের হেডিং"-এ ইংরেজিতে লিখুন।</div>
+<div class="g2"><label class="f" for="r1">ভাড়ার দর (₹/কুইন্টাল)<input class="i" id="r1" inputmode="decimal" value="${v(R.freightRate)}"></label><label class="f" for="r2">শর্টেজের দর (₹/কেজি)<input class="i" id="r2" inputmode="decimal" value="${v(R.shortRate)}"></label></div>
+<div class="g2"><label class="f" for="r3">শর্টেজ ছাড় (কেজি/গাড়ি)<input class="i" id="r3" inputmode="decimal" value="${v(R.allowance)}"></label><label class="f" for="r4">TDS (%)<input class="i" id="r4" inputmode="decimal" value="${v(R.tds)}"></label></div>
+<label class="f" for="r5">ভাড়া কোন কাটার ওজনে<select class="i" id="r5"><option value="k1" ${R.basis !== 'k2' ? 'selected' : ''}>প্রথম কাটা (মাল ওঠা)</option><option value="k2" ${R.basis === 'k2' ? 'selected' : ''}>দ্বিতীয় কাটা (মাল নামা)</option></select></label>
+<label class="f" for="r6">টাকা গোল করা<select class="i" id="r6"><option value="1" ${R.round !== false ? 'selected' : ''}>পুরো টাকায় (৯২৯.৬০ → ৯৩০)</option><option value="0" ${R.round === false ? 'selected' : ''}>পয়সা সমেত</option></select></label>
+<div class="g2"><label class="f" for="r7">প্রথম কাটার নাম<input class="i" id="r7" value="${v(R.k1)}"></label><label class="f" for="r8">দ্বিতীয় কাটার নাম<input class="i" id="r8" value="${v(R.k2)}"></label></div>
+<div class="g2"><label class="f" for="r9">সই-এর নিচের নাম<input class="i" id="r9" value="${v(R.sigName)}"></label><label class="f" for="r10">পদ<input class="i" id="r10" value="${v(R.sigTitle)}"></label></div>
+<label class="row" for="r11" style="font-size:14px"><span>PDF-এর সঙ্গে Excel ফাইলও নামানো</span><input type="checkbox" id="r11" ${R.excel !== false ? 'checked' : ''} style="width:22px;height:22px"></label>
+<label class="row" for="r12" style="font-size:14px"><span>বিলে QR যাচাই নম্বর</span><input type="checkbox" id="r12" ${R.qr !== false ? 'checked' : ''} style="width:22px;height:22px"></label>
+<button class="btn p s" id="rsv">নিয়ম সেভ করুন</button></div>`;
+}
+function bindRules() {
+  const b = $('#rsv'); if (!b) return;
+  b.onclick = async () => { await save('shared', { ...(S.shared.get('rules') || {}), id: 'rules', freightRate: num($('#r1').value), shortRate: num($('#r2').value), allowance: num($('#r3').value), tds: num($('#r4').value), basis: $('#r5').value, round: $('#r6').value === '1', k1: $('#r7').value.trim() || RULES_DEF.k1, k2: $('#r8').value.trim() || RULES_DEF.k2, sigName: $('#r9').value.trim(), sigTitle: $('#r10').value.trim(), excel: $('#r11').checked, qr: $('#r12').checked }); toast('নিয়ম সেভ হয়েছে'); route(); };
+}
+
+/* ---------- যাচাই: RO বিল ---------- */
+function roVerdict(b, aKey) {
+  const ro = S.ros.get(b.roId) || {}; const loads = (b.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted); const C = roCalc(ro, loads);
+  const ok = !b.deleted && !(aKey && aKey !== amtKey('robill', b));
+  const lines = [`Freight Bill নং <b>${bn(b.no)}</b> · ${fmtD(b.date)}`, `${esc(partyName(ro.partyId))} · RO ${esc(ro.roNo)}`, `${bn(loads.length)}টা গাড়ি · <b>আসল দেয়: ${rs(C.payable)}</b>`];
+  const title = b.deleted ? 'বাতিল বিল — এটা দেখিয়ে টাকা চাওয়া যাবে না' : !ok ? 'কারচুপি করা বিল — QR-এর টাকা আসল খাতার সঙ্গে মিলছে না' : 'আসল বিল';
+  return `<div class="card ${ok ? 'bd-g' : 'bd-r'}" style="gap:8px"><div style="font-size:20px;font-weight:700;color:${ok ? 'var(--green)' : 'var(--red)'}">${ok ? '✓' : '✗'} ${title}</div>${lines.map(l => `<div style="font-size:15px">${l}</div>`).join('')}<div class="mut">কাগজে ছাপা টাকা ওপরের আসল টাকার সঙ্গে মিলিয়ে নিন।</div></div>`;
+}
+
 /* ---------- শুরু ---------- */
 async function start() {
   await openDB();
@@ -883,7 +1204,7 @@ async function start() {
   if (vm) history.replaceState(null, '', location.pathname + '#verify?c=' + encodeURIComponent(decodeURIComponent(vm[1])) + (vm[2] ? '&a=' + vm[2] : ''));
   const m = location.hash.match(/^#join=(.+)$/);
   if (m) {
-    const u = decodeURIComponent(m[1]); history.replaceState(null, '', location.pathname + '#home');
+    const u = decodeURIComponent(m[1]); history.replaceState(null, '', location.pathname + '#ros');
     if (!(cfg.token && cfg.scriptUrl === u)) { cfg.scriptUrl = u; cfg.role = 'pending'; cfg.token = ''; cfg.seq = 0; await saveCfg(); if (cfg.name) await doJoin(); }
   }
   window.addEventListener('hashchange', route);

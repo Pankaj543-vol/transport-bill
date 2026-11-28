@@ -19,8 +19,8 @@ button,input,select{font:inherit}
 #top h1{margin:2px 0 0;font-size:21px;font-weight:700}
 #sync{font-size:12px;white-space:nowrap}
 main{padding:14px 16px 110px;max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
-nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);z-index:6;padding-bottom:env(safe-area-inset-bottom)}
-nav a{text-decoration:none;color:var(--muted);text-align:center;padding:9px 2px 8px;font-size:13px;font-weight:600;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,1fr);z-index:6;padding-bottom:env(safe-area-inset-bottom)}
+nav a{text-decoration:none;color:var(--muted);text-align:center;padding:9px 1px 8px;font-size:11.5px;line-height:1.2;font-weight:600;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 nav a.on{color:var(--navy);box-shadow:inset 0 3px 0 var(--navy)}
 nav svg{width:22px;height:22px}
 .sec{font-size:14px;font-weight:700;color:var(--navy);margin-top:4px}
@@ -100,12 +100,25 @@ input.i:focus{outline:2px solid var(--navy);outline-offset:0}
 .pg .sig .sp img{max-width:150px;max-height:46px}
 .pg .sig .sl{border-top:1px solid #9aa0a8;padding-top:5px}
 .pg .bot{height:6px;background:#1f3a5f}
+.autov{background:#eef4fb;border:1px dashed #9bb3d1;border-radius:10px;padding:9px 11px;font-size:15px;font-weight:700;color:var(--navy);min-height:44px;display:flex;align-items:center}
+.pg.ro .band{padding:12px 24px 10px}.pg.ro .band.small{padding:8px 24px}.pg.ro .pc{font-size:19px}.pg.ro .pa{font-size:9.5px}.pg.ro .dn{font-size:14px}.pg.ro .dt{font-size:9px}.pg.ro .dd{font-size:9.5px}
+.pg.ro .body{padding:9px 24px 0;gap:7px}.pg.ro .info{gap:6px;grid-template-columns:1.1fr 1fr}.pg.ro .ib{padding:3px 9px;border-radius:6px}.pg.ro .ib .l{font-size:8px;letter-spacing:.4px}.pg.ro .ib .v{font-size:10.5px}
+.pg .rt th,.pg .rt td{font-size:8.4px;padding:1.2px 3px;line-height:1.35;text-align:right}
+.pg .rt th{text-align:center}.pg .rt th.g{background:#2c4f7c;border-left:1px solid #fff}.pg .rt td.l{text-align:left}.pg .rt td.c{text-align:center}.pg .rt td.b{font-weight:600}
+.pg .sumrow{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.pg .st{width:330px}.pg .st td,.pg .st th{font-size:9px;padding:2px 7px;text-align:right}.pg .st .l{text-align:left}.pg .st tr.pay td{background:#e3f3ea!important;color:#17643a;font-weight:700;font-size:11px}
+.pg.ro .words{font-size:8.5px}
+.pg.ro .foot{padding:3px 24px 7px}
+.pg .mut2{font-size:8px;color:#6b7280}
+.pg .rosig{width:175px;text-align:center;color:#1b1f24}.pg .rosig .for{font-size:8.5px;color:#4a5260}.pg .rosig .sp{height:40px;display:flex;align-items:flex-end;justify-content:center}.pg .rosig .sp img{max-height:40px;max-width:170px}
+.pg .rosig .nm{font-weight:600;font-size:9.5px;border-top:1px solid #9aa0a8;padding-top:2px}.pg .rosig .tt{font-size:8.5px}
 </style>
 </head>
 <body>
 <header id="top"><div class="co"><span id="coName">ট্রান্সপোর্ট বিল</span><span id="sync"></span></div><h1 id="title">ট্রান্সপোর্ট বিল</h1></header>
 <main id="view"></main>
 <nav id="nav">
+<a href="#ros" data-n="ros"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21h18M6 21V10l6-4 6 4v11"/><path d="M10 21v-5h4v5"/></svg>RO বিল</a>
 <a href="#home" data-n="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>ভাড়া</a>
 <a href="#ledger" data-n="ledger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="7" width="13" height="10" rx="1"/><path d="M15 10h4l3 3v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>গাড়ির খাতা</a>
 <a href="#settle" data-n="settle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>একসঙ্গে বিল</a>
