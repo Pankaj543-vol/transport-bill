@@ -505,7 +505,7 @@ ${isOwner() && !settled ? '<button class="btn d" id="del">বিলটা বা
   $('#sh').onclick = () => blob && shareFile(blob, name, v.whatsapp);
   $('#dl').onclick = async () => download(blob || await makePdf(tripPdfPages(t)), name);
   const del = $('#del'); if (del) del.onclick = async () => {
-    if (!confirm(`বিল ${bn(t.no)} বাতিল করবেন? (কে বাতিল করেছে সেটা রেকর্ডে থাকবে)`)) return;
+    if (!twiceSure(t.no, 'ভাড়ার')) return;
     const r = { ...t, deleted: true, history: (t.history || []).concat([{ at: Date.now(), by: cfg.name, kind: 'del' }]) }; await save('trips', r); toast('বাতিল হয়েছে'); location.hash = '#home';
   };
 }
@@ -615,7 +615,7 @@ ${isOwner() && isLast ? '<button class="btn d" id="del">এই বিলটা �
   makePdf(settlePdfPages(s)).then(b => { blob = b; const sh = $('#sh'); if (sh) { sh.disabled = false; sh.textContent = 'PDF → WhatsApp'; } }).catch(() => { const sh = $('#sh'); if (sh) sh.textContent = 'PDF তৈরি হয়নি'; });
   $('#sh').onclick = () => blob && shareFile(blob, name, v.whatsapp);
   $('#dl').onclick = async () => download(blob || await makePdf(settlePdfPages(s)), name);
-  const del = $('#del'); if (del) del.onclick = async () => { if (!confirm('এই বিলটা বাতিল করবেন?')) return; await save('settlements', { ...s, deleted: true, deletedBy: cfg.name, deletedAt: Date.now() }); toast('বাতিল হয়েছে'); location.hash = '#ledger?v=' + s.vk; };
+  const del = $('#del'); if (del) del.onclick = async () => { if (!twiceSure(s.no, 'একসঙ্গে')) return; await save('settlements', { ...s, deleted: true, deletedBy: cfg.name, deletedAt: Date.now() }); toast('বাতিল হয়েছে'); location.hash = '#ledger?v=' + s.vk; };
 }
 
 async function scrSettings() {
@@ -665,6 +665,15 @@ ${own && cfg.scriptUrl ? `<div class="sec">মোবাইল যুক্ত �
   const cp = $('#cp'); if (cp) cp.onclick = () => { navigator.clipboard?.writeText(invite).then(() => toast('কপি হয়েছে'), () => { $('#inv').select(); }); };
   if (own && cfg.scriptUrl) loadDevices();
 }
+/* ---------- মোছার আগে দুবার সতর্কতা ---------- */
+function twiceSure(no, what) {
+  if (!confirm(`⚠️ প্রথম সতর্কতা\n\n${what} বিল নং ${bn(no)} বাতিল করতে চলেছেন।\nসত্যিই বাতিল করবেন?`)) return false;
+  const typed = prompt(`⚠️ দ্বিতীয় সতর্কতা\n\nভুল করে হাত লেগে যাতে বাতিল না হয়, তাই নিচে বিলের নম্বরটা (${bn(no)}) লিখে OK চাপুন।\nনা চাইলে Cancel চাপুন।`, '');
+  if (typed === null) return false;
+  if (num(typed) !== Number(no)) { alert('নম্বর মেলেনি — বিল বাতিল হয়নি।'); return false; }
+  return true;
+}
+
 /* ---------- মালিকের সই ---------- */
 function cleanSig(src) { // সাদা পটভূমি সরিয়ে শুধু কালির দাগ রাখে, চারপাশ ছেঁটে দেয়
   const W = Math.min(900, src.width), H = Math.round(src.height * W / src.width);
