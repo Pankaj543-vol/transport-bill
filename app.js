@@ -1,6 +1,6 @@
 'use strict';
 /* ট্রান্সপোর্ট বিল — অফলাইন অ্যাপ। ডাটা থাকে ফোনে (IndexedDB), নেট এলে মালিকের Google-এ সিঙ্ক হয়। */
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const $ = s => document.querySelector(s);
 const BN = '০১২৩৪৫৬৭৮৯';
 const bn = s => String(s).replace(/\d/g, d => BN[d]);
@@ -941,15 +941,16 @@ function roBillPages(b) {
 <tr><td class="l"><b>Balance</b></td><td></td><td></td><td><b>${inrEn(C.balance)}</b></td></tr>
 ${num(ro.tds) ? `<tr><td class="l">Less: TDS @ ${nfmt(num(ro.tds))}%</td><td></td><td></td><td>- ${inrEn(C.tds)}</td></tr>` : ''}
 <tr class="pay"><td class="l">BALANCE PAYABLE</td><td></td><td></td><td>₹ ${inrEn(C.payable)}</td></tr></tbody></table>`;
-  const qr = R.qr !== false ? vcStrip('robill', b) : '<div></div>';
+  const qr = R.qr !== false ? vcStrip('robill', b) : '';
   const paysT = roPaymentsPdfHTML(b);
-  const tail = `<div class="sumrow">${qr}${sum}</div><div class="words" style="text-align:right">Rupees ${wordsEn(C.payable)} Only</div>${paysT ? `<div style="display:flex;justify-content:flex-end">${paysT}</div>` : ''}`;
+  const tail = `<div class="sumrow" style="align-items:flex-start">${paysT || '<div></div>'}${sum}</div><div class="words" style="text-align:right">Rupees ${wordsEn(C.payable)} Only</div>`;
   const sigImg = (S.shared.get('heading') || {}).sig;
-  const foot = pn => `<div class="foot"><div class="mut2">Computer generated bill · ${pn}</div><div class="rosig"><div class="for">For ${esc(h.company)}</div><div class="sp">${sigImg ? `<img src="${sigImg}" alt="">` : ''}</div><div class="nm">${esc(R.sigName)}</div>${R.sigTitle ? `<div class="tt">(${esc(R.sigTitle)})</div>` : ''}</div></div><div class="bot"></div>`;
-  const footCont = pn => `<div class="foot"><div class="mut2">Computer generated bill · ${pn}</div>${R.qr !== false ? vcStrip('robill', b) : ''}</div><div class="bot"></div>`;
+  const foot = pn => `<div class="foot"><div style="display:flex;align-items:flex-end;gap:10px">${qr}<div class="mut2">Computer generated bill<br>${pn}</div></div><div class="rosig"><div class="for">For ${esc(h.company)}</div><div class="sp">${sigImg ? `<img src="${sigImg}" alt="">` : ''}</div><div class="nm">${esc(R.sigName)}</div>${R.sigTitle ? `<div class="tt">(${esc(R.sigTitle)})</div>` : ''}</div></div><div class="bot"></div>`;
+  const footCont = pn => `<div class="foot"><div style="display:flex;align-items:flex-end;gap:10px">${qr}<div class="mut2">Computer generated bill<br>${pn}</div></div><div class="mut2">continued on next page →</div></div><div class="bot"></div>`;
   const all = rows.concat([totRow]); const pages = []; let i = 0, page = 1;
-  const build = (pg, chunk, withTail) => `<div class="pg ro">${pg === 1 ? band : cont(pg)}<div class="body">${pg === 1 ? info : ''}<table class="t rt">${thead}<tbody>${chunk.join('')}</tbody></table>${withTail ? tail : ''}</div>${withTail ? foot('{{PN}}') : footCont('{{PN}}')}</div>`;
+  const build = (pg, chunk, withTail, lvl = 0) => `<div class="pg ro d${lvl}">${pg === 1 ? band : cont(pg)}<div class="body">${pg === 1 ? info : ''}<table class="t rt">${thead}<tbody>${chunk.join('')}</tbody></table>${withTail ? tail : ''}</div>${withTail ? foot('{{PN}}') : footCont('{{PN}}')}</div>`;
   if (!loads.length) return [build(1, [totRow], true).replace('{{PN}}', 'Page 1 of 1')];
+  for (let lvl = 0; lvl <= 4; lvl++) { const one = build(1, all, true, lvl); if (fitsPage(one)) return [one.replace('{{PN}}', 'Page 1 of 1')]; } // যতটা সম্ভব এক পাতায়
   while (i < all.length) {
     let n = 1; while (i + n < all.length && fitsPage(build(page, all.slice(i, i + n + 1), false))) n++;
     const chunk = all.slice(i, i + n); const last = i + n >= all.length;
