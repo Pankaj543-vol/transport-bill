@@ -90,7 +90,7 @@ function handle(q) {
       (q.records || []).forEach(function (x) {
         if (!x || !x.rec || !x.rec.id) return;
         if (x.store === 'shared' && !owner) return; // হেডিং শুধু মালিক বদলাতে পারেন
-        if (['trips', 'settlements', 'vehicles', 'shared', 'parties', 'ros', 'loads', 'robills'].indexOf(x.store) < 0) return;
+        if (['trips', 'settlements', 'vehicles', 'shared', 'parties', 'ros', 'loads', 'robills', 'rpays'].indexOf(x.store) < 0) return;
         seq++; rows.push([seq, x.store, x.rec.id, x.rec.updatedAt || 0, q.deviceId, JSON.stringify(x.rec)]);
       });
       if (rows.length) book().getSheetByName('data').getRange(seq - rows.length + 2, 1, rows.length, 6).setValues(rows);

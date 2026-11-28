@@ -1,6 +1,6 @@
 'use strict';
 /* ট্রান্সপোর্ট বিল — অফলাইন অ্যাপ। ডাটা থাকে ফোনে (IndexedDB), নেট এলে মালিকের Google-এ সিঙ্ক হয়। */
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 const $ = s => document.querySelector(s);
 const BN = '০১২৩৪৫৬৭৮৯';
 const bn = s => String(s).replace(/\d/g, d => BN[d]);
@@ -36,10 +36,10 @@ function words(n) {
 }
 
 /* ---------- ডাটাবেস ---------- */
-const STORES = ['trips', 'settlements', 'vehicles', 'shared', 'parties', 'ros', 'loads', 'robills'];
+const STORES = ['trips', 'settlements', 'vehicles', 'shared', 'parties', 'ros', 'loads', 'robills', 'rpays'];
 let db; const S = {}; STORES.forEach(n => { S[n] = new Map(); });
 let cfg = {};
-function openDB() { return new Promise((res, rej) => { const r = indexedDB.open('transport-bill', 2); r.onupgradeneeded = () => { const d = r.result; STORES.forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); }); if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv'); }; r.onsuccess = () => { db = r.result; res(); }; r.onerror = () => rej(r.error); }); }
+function openDB() { return new Promise((res, rej) => { const r = indexedDB.open('transport-bill', 3); r.onupgradeneeded = () => { const d = r.result; STORES.forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); }); if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv'); }; r.onsuccess = () => { db = r.result; res(); }; r.onerror = () => rej(r.error); }); }
 const pr = q => new Promise((res, rej) => { q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
 const os = (s, m = 'readonly') => db.transaction(s, m).objectStore(s);
 const dbAll = s => pr(os(s).getAll());
@@ -339,7 +339,7 @@ async function updSync() {
 /* ---------- স্ক্রিন ---------- */
 const view = () => $('#view');
 let curRoute = '';
-function refreshView() { if (/^(home|ledger|trip|bill|ros|ro\/|robill|parties)/.test(curRoute) || curRoute === '') route(); else if (/^settings/.test(curRoute)) loadDevices(); }
+function refreshView() { if (/^(home|ledger|trip|bill|ros|ro\/|robill|parties|party\/)/.test(curRoute) || curRoute === '') route(); else if (/^settings/.test(curRoute)) loadDevices(); }
 function nav(n) { document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.n === n)); }
 function route() {
   const vm = location.hash.match(/^#verify=([^&]+)(?:&a=([\d-]+))?/);
@@ -371,6 +371,7 @@ function route() {
     case 'loadedit': nav('ros'); return scrLoadForm(S.loads.get(p1), q);
     case 'robill': nav('ros'); return scrRoBill(S.robills.get(p1));
     case 'parties': nav('ros'); return scrParties();
+    case 'rpay': nav('ros'); return p1 === 'new' ? scrPayForm(null, q) : scrPayForm(S.rpays.get(p1), q);
     case 'party': nav('ros'); return p1 === 'new' ? scrParty(null, q) : scrParty(S.parties.get(p1), q);
     default: nav('home'); return scrHome(q.get('s') || '', q.get('m') || '');
   }
@@ -941,7 +942,8 @@ function roBillPages(b) {
 ${num(ro.tds) ? `<tr><td class="l">Less: TDS @ ${nfmt(num(ro.tds))}%</td><td></td><td></td><td>- ${inrEn(C.tds)}</td></tr>` : ''}
 <tr class="pay"><td class="l">BALANCE PAYABLE</td><td></td><td></td><td>₹ ${inrEn(C.payable)}</td></tr></tbody></table>`;
   const qr = R.qr !== false ? vcStrip('robill', b) : '<div></div>';
-  const tail = `<div class="sumrow">${qr}${sum}</div><div class="words" style="text-align:right">Rupees ${wordsEn(C.payable)} Only</div>`;
+  const paysT = roPaymentsPdfHTML(b);
+  const tail = `<div class="sumrow">${qr}${sum}</div><div class="words" style="text-align:right">Rupees ${wordsEn(C.payable)} Only</div>${paysT ? `<div style="display:flex;justify-content:flex-end">${paysT}</div>` : ''}`;
   const sigImg = (S.shared.get('heading') || {}).sig;
   const foot = pn => `<div class="foot"><div class="mut2">Computer generated bill · ${pn}</div><div class="rosig"><div class="for">For ${esc(h.company)}</div><div class="sp">${sigImg ? `<img src="${sigImg}" alt="">` : ''}</div><div class="nm">${esc(R.sigName)}</div>${R.sigTitle ? `<div class="tt">(${esc(R.sigTitle)})</div>` : ''}</div></div><div class="bot"></div>`;
   const footCont = pn => `<div class="foot"><div class="mut2">Computer generated bill · ${pn}</div>${R.qr !== false ? vcStrip('robill', b) : ''}</div><div class="bot"></div>`;
@@ -1046,7 +1048,7 @@ function scrRo(ro) {
 <div><span>ভাড়া</span><span>${rs(C.freight)}</span></div><div class="minus"><span>− শর্টেজ ${bn(nfmt(C.T.ex))} কেজি</span><span>${rs(C.shortAmt)}</span></div><div class="minus"><span>− TDS</span><span>${rs(C.tds)}</span></div><div class="tot"><span>দেয় (সব গাড়ি)</span><span>${rs(C.payable)}</span></div></div>
 ${open.length ? `<div class="card bd-r" style="gap:8px"><div class="row"><b>বিল হয়নি ${bn(open.length)}টা গাড়ি</b><span style="font-weight:700">${rs(Co.payable)}</span></div>
 <label class="f" for="bd">বিলের তারিখ<input class="i" type="date" id="bd" value="${today()}"></label><button class="btn p" id="mk">এই ${bn(open.length)}টা গাড়ির বিল বানান</button></div>` : ls.length ? '<div class="card bd-g"><b style="color:var(--green)">✓ সব গাড়ির বিল হয়ে গেছে</b></div>' : ''}
-${bills.length ? `<div class="sec">এই RO-র বিল</div><div class="list">${bills.map(b => { const Cb = roCalc(ro, (b.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted)); return `<a class="item" href="#robill/${b.id}"><span>বিল নং ${bn(b.no)} · ${fmtD(b.date)}<br><span class="mut">${bn((b.loadIds || []).length)}টা গাড়ি</span></span><b>${rs(Cb.payable)}</b></a>`; }).join('')}</div>` : ''}
+${bills.length ? `<div class="sec">এই RO-র বিল</div><div class="list">${bills.map(b => { const Cb = roCalc(ro, (b.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted)); return `<a class="item" href="#robill/${b.id}"><span>বিল নং ${bn(b.no)} · ${fmtD(b.date)} · ${rs(Cb.payable)}<br><span class="mut">${bn((b.loadIds || []).length)}টা গাড়ি</span></span>${payChip(billBalance(b))}</a>`; }).join('')}</div>` : ''}
 <div class="sec">গাড়ির তালিকা</div>
 ${ls.length ? `<div class="list">${ls.map((l, i) => { const c = loadCalc(l, ro); const b = bl.get(l.id); return `<a class="item" href="#loadedit/${l.id}"><span style="display:flex;flex-direction:column"><span><b>${bn(i + 1)}.</b> ${esc(l.truck)} · ${fmtD(l.date)}</span><span class="mut">Net ${bn(nfmt(c.n1))} / ${bn(nfmt(c.n2))} কেজি${b ? ` · <span style="color:var(--green)">বিল নং ${bn(b.no)}</span>` : ''}</span></span><span style="text-align:right;white-space:nowrap"><span class="mut">শর্টেজ ${bn(nfmt(c.sh))}</span>${c.ex ? `<br><b style="color:var(--red)">${bn(nfmt(c.ex))} কেজি বেশি</b>` : ''}</span></a>`; }).join('')}</div>` : '<div class="card mut">এখনও কোনো গাড়ি লেখা হয়নি</div>'}`;
   const mk = $('#mk'); if (mk) mk.onclick = async () => {
@@ -1128,10 +1130,12 @@ function scrRoBill(b) {
 <div class="sum" style="display:flex;flex-direction:column;gap:5px;font-size:14px"><div><span>ভাড়া (${bn(nfmt(C.qty))} কুইন্টাল × ₹${bn(nfmt(num(ro.freightRate)))})</span><span>${rs(C.freight)}</span></div>
 <div class="minus"><span>− শর্টেজ (${bn(nfmt(C.T.ex))} কেজি × ₹${bn(nfmt(num(ro.shortRate)))})</span><span>${rs(C.shortAmt)}</span></div><div><span>বাকি</span><span>${rs(C.balance)}</span></div>
 <div class="minus"><span>− TDS ${bn(nfmt(num(ro.tds)))}%</span><span>${rs(C.tds)}</span></div><div class="tot" style="color:var(--green)"><span>দেয় (Balance Payable)</span><span>${rs(C.payable)}</span></div></div></div>
+${billPaySectionHTML(b)}
+<div class="sec">বিল পাঠানো</div>
 <button class="btn w" id="sh" disabled>PDF তৈরি হচ্ছে…</button>
 <div class="g2"><button class="btn" id="dl">PDF নামান</button>${R.excel !== false ? '<button class="btn" id="xl">Excel নামান</button>' : '<span></span>'}</div>
 <a class="btn" href="#ro/${b.roId}">RO-তে ফিরুন</a>
-${isOwner() ? '<button class="btn d" id="del">🗑 বিলটা মুছুন</button><div class="mut">মুছলে গাড়িগুলো আবার "বিল হয়নি" তালিকায় ফিরে যাবে।</div>' : ''}`;
+${!isOwner() ? '' : billPays(b).length ? '<div class="card warn"><b>🗑 এই বিল এখন মোছা যাবে না</b><div>এই বিলে টাকা পাওয়ার লাইন আছে। মুছতে চাইলে আগে সেগুলো মুছুন বা অ্যাডভান্সে সরিয়ে দিন।</div></div>' : '<button class="btn d" id="del">🗑 বিলটা মুছুন</button><div class="mut">মুছলে গাড়িগুলো আবার "বিল হয়নি" তালিকায় ফিরে যাবে।</div>'}`;
   let blob = null; const name = roBillFile(b) + '.pdf';
   makePdf(roBillPages(b)).then(x => { blob = x; const sh = $('#sh'); if (sh) { sh.disabled = false; sh.textContent = 'PDF → WhatsApp'; } }).catch(() => { const sh = $('#sh'); if (sh) sh.textContent = 'PDF তৈরি হয়নি'; });
   $('#sh').onclick = () => blob && shareFile(blob, name, (S.parties.get(ro.partyId) || {}).phone);
@@ -1144,7 +1148,7 @@ ${isOwner() ? '<button class="btn d" id="del">🗑 বিলটা মুছু�
 function scrParties() {
   setTitle('পার্টি');
   const ps = live('parties').sort((a, b) => a.name.localeCompare(b.name));
-  view().innerHTML = `<a class="btn o" href="#party/new">+ নতুন পার্টি</a><div class="list">${ps.map(p => `<a class="item" href="#party/${p.id}"><span><b>${esc(p.name)}</b>${p.phone ? `<br><span class="mut">${esc(p.phone)}</span>` : ''}</span><span class="mut">${bn(live('ros').filter(r => r.partyId === p.id).length)}টা RO</span></a>`).join('') || '<div class="item mut">এখনও কোনো পার্টি নেই</div>'}</div>`;
+  view().innerHTML = `<a class="btn o" href="#party/new">+ নতুন পার্টি</a><div class="list">${ps.map(p => `<a class="item" href="#party/${p.id}"><span><b>${esc(p.name)}</b>${p.phone ? `<br><span class="mut">${esc(p.phone)}</span>` : ''}</span>${payChip(partyLedger(p.id).due)}</a>`).join('') || '<div class="item mut">এখনও কোনো পার্টি নেই</div>'}</div>`;
 }
 function scrParty(p, q) {
   const isNew = !p; const d = p || { name: '', phone: '', pan: '', tds: '' }; const v = x => esc(x ?? '');
@@ -1156,7 +1160,7 @@ function scrParty(p, q) {
 <div class="sec">এই পার্টির TDS</div>
 <div class="card"><label class="f" for="y4">TDS (%) — ফাঁকা রাখলে বিলের নিয়মের হার<input class="i" id="y4" inputmode="decimal" value="${v(d.tds)}"></label>
 <div class="mut">এই পার্টির জন্য নতুন RO খুললে এই হার নিজে বসবে। কত % লাগবে তা আপনার CA-র কাছ থেকে জেনে নিন।</div></div>
-<button class="btn p" id="sv">সেভ করুন</button>`;
+<button class="btn p" id="sv">সেভ করুন</button>${!isNew ? partyLedgerHTML(p.id) : ''}`;
   $('#sv').onclick = async () => {
     const name = $('#y1').value.trim(); if (!name) return toast('পার্টির নাম লিখুন');
     const t = $('#y4').value.trim(); const rec = { ...(p || { id: uid(), createdAt: Date.now() }), name, phone: $('#y2').value.trim(), pan: $('#y3').value.trim().toUpperCase(), tds: t === '' ? '' : num(t) };
@@ -1189,9 +1193,84 @@ function bindRules() {
 function roVerdict(b, aKey) {
   const ro = S.ros.get(b.roId) || {}; const loads = (b.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted); const C = roCalc(ro, loads);
   const ok = !b.deleted && !(aKey && aKey !== amtKey('robill', b));
-  const lines = [`Freight Bill নং <b>${bn(b.no)}</b> · ${fmtD(b.date)}`, `${esc(partyName(ro.partyId))} · RO ${esc(ro.roNo)}`, `${bn(loads.length)}টা গাড়ি · <b>আসল দেয়: ${rs(C.payable)}</b>`];
+  const got = billPays(b).reduce((a, p) => a + num(p.amount), 0); const lines = [`Freight Bill নং <b>${bn(b.no)}</b> · ${fmtD(b.date)}`, `${esc(partyName(ro.partyId))} · RO ${esc(ro.roNo)}`, `${bn(loads.length)}টা গাড়ি · <b>আসল দেয়: ${rs(C.payable)}</b>`, `পাওয়া গেছে ${rs(got)} · ${C.payable - got > 0.5 ? `<b style="color:var(--red)">বাকি ${rs(C.payable - got)}</b>` : '<b style="color:var(--green)">পুরো পাওয়া গেছে</b>'}`];
   const title = b.deleted ? 'বাতিল বিল — এটা দেখিয়ে টাকা চাওয়া যাবে না' : !ok ? 'কারচুপি করা বিল — QR-এর টাকা আসল খাতার সঙ্গে মিলছে না' : 'আসল বিল';
   return `<div class="card ${ok ? 'bd-g' : 'bd-r'}" style="gap:8px"><div style="font-size:20px;font-weight:700;color:${ok ? 'var(--green)' : 'var(--red)'}">${ok ? '✓' : '✗'} ${title}</div>${lines.map(l => `<div style="font-size:15px">${l}</div>`).join('')}<div class="mut">কাগজে ছাপা টাকা ওপরের আসল টাকার সঙ্গে মিলিয়ে নিন।</div></div>`;
+}
+
+
+/* ---------- RO বিল: পার্টির কাছ থেকে টাকা পাওয়া (হাতে লেখা) ---------- */
+const PAY_MODES = [['bank', 'ব্যাংক', 'Bank'], ['cash', 'নগদ', 'Cash'], ['cheque', 'চেক', 'Cheque'], ['upi', 'UPI', 'UPI']];
+const modeBn = m => (PAY_MODES.find(x => x[0] === m) || ['', m])[1];
+const modeEn = m => (PAY_MODES.find(x => x[0] === m) || ['', '', m])[2];
+function billPayable(b) { const ro = S.ros.get(b.roId) || {}; return roCalc(ro, (b.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted)).payable; }
+function billPays(b) { return live('rpays').filter(p => p.billId === b.id).sort((a, c) => (a.date || '').localeCompare(c.date || '') || (a.createdAt || 0) - (c.createdAt || 0)); }
+function billBalance(b) { return billPayable(b) - billPays(b).reduce((a, p) => a + num(p.amount), 0); }
+function partyBills(pid) { return live('robills').filter(b => (S.ros.get(b.roId) || {}).partyId === pid).sort((a, c) => (a.date || '').localeCompare(c.date || '') || a.no - c.no); }
+function partyLedger(pid) { const bills = partyBills(pid); const billed = bills.reduce((a, b) => a + billPayable(b), 0); const pays = live('rpays').filter(p => p.partyId === pid); const got = pays.reduce((a, p) => a + num(p.amount), 0); return { bills, billed, pays, got, due: billed - got }; }
+function payChip(bal) { const s = statusOf(bal); return `<span class="chip ${s.cls}${s.blink ? ' blink' : ''}">${s.cls === 'g' ? '✓ টাকা পুরো পেয়েছি' : (bal > 0 ? 'পাওনা বাকি ' : 'বেশি পেয়েছি ') + rs(Math.abs(bal))}</span>`; }
+function paysTableHTML(pays) {
+  return `<div class="list">${pays.map(p => `<a class="item" href="#rpay/${p.id}"><span style="display:flex;flex-direction:column"><span>${fmtD(p.date)} · ${esc(modeBn(p.mode))}${p.billId ? ` · বিল নং ${bn((S.robills.get(p.billId) || {}).no || '')}` : ' · <b>অ্যাডভান্স</b>'}</span>${p.note ? `<span class="mut">${esc(p.note)}</span>` : ''}</span><b>${rs(p.amount)}</b></a>`).join('') || '<div class="item mut">এখনও কোনো টাকা লেখা হয়নি</div>'}</div>`;
+}
+function billPaySectionHTML(b) {
+  const pays = billPays(b); const got = pays.reduce((a, p) => a + num(p.amount), 0); const bal = billPayable(b) - got; const s = statusOf(bal);
+  return `<div class="sec">টাকা পাওয়ার হিসাব</div>
+<div class="card ${s.cls === 'g' ? 'bd-g' : 'bd-r'}" style="gap:6px"><div class="sum" style="display:flex;flex-direction:column;gap:4px;font-size:14px"><div><span>বিলের দেয়</span><span>${rs(billPayable(b))}</span></div><div><span>পেয়েছি (${bn(pays.length)} বারে)</span><span>${rs(got)}</span></div>
+<div class="tot ${s.blink ? 'blink' : ''}" style="color:${s.cls === 'g' ? 'var(--green)' : 'var(--red)'}"><span>${s.cls === 'g' ? '✓ পুরো পেয়েছি' : bal > 0 ? 'পাওনা বাকি' : 'বেশি পেয়েছি'}</span><span>${rs(Math.abs(bal))}</span></div></div></div>
+${paysTableHTML(pays)}
+<a class="btn p" href="#rpay/new?bill=${b.id}">+ টাকা পেলাম</a>`;
+}
+function scrPayForm(p, q) {
+  const isNew = !p; if (p && p.deleted) p = null;
+  const bill0 = isNew && q && q.get('bill') ? S.robills.get(q.get('bill')) : null;
+  const pid = p ? p.partyId : bill0 ? (S.ros.get(bill0.roId) || {}).partyId : (q && q.get('party')) || '';
+  const d = p || { partyId: pid, billId: bill0 ? bill0.id : '', date: today(), amount: '', mode: 'bank', note: '' };
+  setTitle(isNew ? 'টাকা পেলাম' : 'টাকা পাওয়া বদলান');
+  const parties = live('parties').sort((a, b) => a.name.localeCompare(b.name)); const v = x => esc(x ?? '');
+  const billOpts = pidX => partyBills(pidX).map(b => { const bal = billBalance(b) + (p && p.billId === b.id ? num(p.amount) : 0); return `<option value="${b.id}" ${b.id === d.billId ? 'selected' : ''}>বিল নং ${bn(b.no)} · ${fmtD(b.date)} · বাকি ${rs(bal)}</option>`; }).join('');
+  view().innerHTML = `<div class="card">
+<label class="f" for="q1">পার্টি<select class="i" id="q1">${parties.map(x => `<option value="${x.id}" ${x.id === d.partyId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+<label class="f" for="q2">কোন বিলের জন্য<select class="i" id="q2"><option value="">অ্যাডভান্স / কোনো নির্দিষ্ট বিল নয়</option>${billOpts(d.partyId)}</select></label>
+<div class="g2"><label class="f" for="q3">তারিখ<input class="i" type="date" id="q3" value="${v(d.date)}"></label><label class="f" for="q4">কত টাকা (₹)<input class="i" id="q4" inputmode="decimal" value="${v(d.amount)}" style="font-weight:700;font-size:18px"></label></div>
+<label class="f" for="q5">কীভাবে পেলেন<select class="i" id="q5">${PAY_MODES.map(m => `<option value="${m[0]}" ${m[0] === d.mode ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></label>
+<label class="f" for="q6">নোট (চেক নং, UTR ইত্যাদি — ঐচ্ছিক)<input class="i" id="q6" value="${v(d.note)}"></label>
+<div id="qinfo" class="mut"></div></div>
+<button class="btn p" id="sv">সেভ করুন</button>
+${!isNew && isOwner() ? '<button class="btn d" id="del">🗑 এই টাকা পাওয়ার লাইন মুছুন</button>' : ''}`;
+  const info = () => { const b = S.robills.get($('#q2').value); const amt = num($('#q4').value); if (!b) { $('#qinfo').textContent = 'অ্যাডভান্স হিসেবে পার্টির খাতায় জমা থাকবে। পরে এই লাইন খুলে কোনো বিলের সঙ্গে জুড়ে দিতে পারবেন।'; return; } const bal = billBalance(b) + (p && p.billId === b.id ? num(p.amount) : 0) - amt; $('#qinfo').innerHTML = `এটা লিখলে বিল নং ${bn(b.no)}-এর ${bal > 0.5 ? `<b style="color:var(--red)">বাকি থাকবে ${rs(bal)}</b>` : bal < -0.5 ? `<b style="color:var(--red)">${rs(-bal)} বেশি হবে</b>` : '<b style="color:var(--green)">পুরো মিটে যাবে</b>'}`; };
+  $('#q1').onchange = () => { $('#q2').innerHTML = '<option value="">অ্যাডভান্স / কোনো নির্দিষ্ট বিল নয়</option>' + billOpts($('#q1').value); info(); };
+  $('#q2').onchange = info; $('#q4').oninput = info; info();
+  $('#sv').onclick = async () => {
+    const nv = { partyId: $('#q1').value, billId: $('#q2').value, date: $('#q3').value, amount: num($('#q4').value), mode: $('#q5').value, note: $('#q6').value.trim() };
+    if (!nv.partyId) return toast('পার্টি বাছুন'); if (!nv.date) return toast('তারিখ দিন'); if (!nv.amount) return toast('টাকার অঙ্ক লিখুন');
+    const rec = isNew ? { id: uid(), ...nv, createdBy: cfg.name, createdAt: Date.now(), createdDev: cfg.deviceId } : { ...p, ...nv, editedBy: cfg.name };
+    await save('rpays', rec);
+    if (rec.billId) await queueMail('robill', rec.billId, `টাকা পাওয়া লিখেছেন ${cfg.name}`);
+    toast('সেভ হয়েছে'); location.hash = rec.billId ? '#robill/' + rec.billId : '#party/' + rec.partyId;
+  };
+  const del = $('#del'); if (del) del.onclick = async () => {
+    if (!confirm(`⚠️ প্রথম সতর্কতা\n\n${fmtD(p.date)}-এর ${rs(p.amount)} টাকা পাওয়ার লাইন মুছতে চলেছেন।\nসত্যিই মুছবেন?`)) return;
+    const t = prompt(`⚠️ দ্বিতীয় সতর্কতা\n\nভুল করে হাত লেগে যাতে মুছে না যায়, তাই টাকার অঙ্কটা (${bn(Math.round(num(p.amount)))}) লিখে OK চাপুন।`, ''); if (t === null) return;
+    if (Math.round(num(t)) !== Math.round(num(p.amount))) { alert('অঙ্ক মেলেনি — মোছা হয়নি।'); return; }
+    await save('rpays', { ...p, deleted: true, deletedBy: cfg.name, deletedAt: Date.now() }); toast('মুছে ফেলা হয়েছে'); location.hash = p.billId ? '#robill/' + p.billId : '#party/' + p.partyId;
+  };
+}
+function partyLedgerHTML(pid) {
+  const L = partyLedger(pid);
+  return `<div class="sec">এই পার্টির টাকার হিসাব</div>
+<div class="card ${Math.abs(L.due) > 0.5 ? 'bd-r' : 'bd-g'}" style="gap:6px"><div class="sum" style="display:flex;flex-direction:column;gap:4px;font-size:14px"><div><span>সব বিলের দেয় (${bn(L.bills.length)}টা বিল)</span><span>${rs(L.billed)}</span></div><div><span>মোট পেয়েছি</span><span>${rs(L.got)}</span></div>
+<div class="tot" style="color:${Math.abs(L.due) > 0.5 ? 'var(--red)' : 'var(--green)'}"><span>${L.due > 0.5 ? 'মোট পাওনা বাকি' : L.due < -0.5 ? 'বেশি পেয়েছি (অ্যাডভান্স)' : '✓ সব হিসাব মিটে গেছে'}</span><span>${rs(Math.abs(L.due))}</span></div></div></div>
+${L.bills.length ? `<div class="list">${L.bills.slice().reverse().map(b => `<a class="item" href="#robill/${b.id}"><span>বিল নং ${bn(b.no)} · ${fmtD(b.date)}<br><span class="mut">RO ${esc((S.ros.get(b.roId) || {}).roNo || '')}</span></span>${payChip(billBalance(b))}</a>`).join('')}</div>` : ''}
+<div class="sec">টাকা পাওয়ার তালিকা</div>${paysTableHTML(L.pays.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')))}
+<a class="btn p" href="#rpay/new?party=${pid}">+ টাকা পেলাম (অ্যাডভান্স বা কোনো বিলের)</a>`;
+}
+function roPaymentsPdfHTML(b) {
+  const pays = billPays(b); if (!pays.length) return '';
+  const got = pays.reduce((a, p) => a + num(p.amount), 0); const bal = billPayable(b) - got;
+  return `<table class="st pays"><thead><tr><th class="l">Payment Received — Date</th><th>Mode</th><th>Amount (₹)</th></tr></thead><tbody>
+${pays.map(p => `<tr><td class="l">${dEn(p.date)}</td><td>${esc(modeEn(p.mode))}</td><td>${inrEn(num(p.amount))}</td></tr>`).join('')}
+<tr><td class="l"><b>Total Received</b></td><td></td><td><b>${inrEn(got)}</b></td></tr>
+<tr class="${Math.abs(bal) > 0.5 ? 'due' : 'pay'}"><td class="l">${bal > 0.5 ? 'BALANCE DUE' : bal < -0.5 ? 'EXCESS RECEIVED' : 'FULLY PAID'}</td><td></td><td>₹ ${inrEn(Math.abs(bal))}</td></tr></tbody></table>`;
 }
 
 /* ---------- শুরু ---------- */
