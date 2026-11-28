@@ -1051,7 +1051,19 @@ ${open.length ? `<div class="card bd-r" style="gap:8px"><div class="row"><b>ব�
 <label class="f" for="bd">বিলের তারিখ<input class="i" type="date" id="bd" value="${today()}"></label><button class="btn p" id="mk">এই ${bn(open.length)}টা গাড়ির বিল বানান</button></div>` : ls.length ? '<div class="card bd-g"><b style="color:var(--green)">✓ সব গাড়ির বিল হয়ে গেছে</b></div>' : ''}
 ${bills.length ? `<div class="sec">এই RO-র বিল</div><div class="list">${bills.map(b => { const Cb = roCalc(ro, (b.loadIds || []).map(id => S.loads.get(id)).filter(l => l && !l.deleted)); return `<a class="item" href="#robill/${b.id}"><span>বিল নং ${bn(b.no)} · ${fmtD(b.date)} · ${rs(Cb.payable)}<br><span class="mut">${bn((b.loadIds || []).length)}টা গাড়ি</span></span>${payChip(billBalance(b))}</a>`; }).join('')}</div>` : ''}
 <div class="sec">গাড়ির তালিকা</div>
-${ls.length ? `<div class="list">${ls.map((l, i) => { const c = loadCalc(l, ro); const b = bl.get(l.id); return `<a class="item" href="#loadedit/${l.id}"><span style="display:flex;flex-direction:column"><span><b>${bn(i + 1)}.</b> ${esc(l.truck)} · ${fmtD(l.date)}</span><span class="mut">Net ${bn(nfmt(c.n1))} / ${bn(nfmt(c.n2))} কেজি${b ? ` · <span style="color:var(--green)">বিল নং ${bn(b.no)}</span>` : ''}</span></span><span style="text-align:right;white-space:nowrap"><span class="mut">শর্টেজ ${bn(nfmt(c.sh))}</span>${c.ex ? `<br><b style="color:var(--red)">${bn(nfmt(c.ex))} কেজি বেশি</b>` : ''}</span></a>`; }).join('')}</div>` : '<div class="card mut">এখনও কোনো গাড়ি লেখা হয়নি</div>'}`;
+${ls.length ? `<div class="list">${ls.map((l, i) => { const c = loadCalc(l, ro); const b = bl.get(l.id); return `<a class="item" href="#loadedit/${l.id}"><span style="display:flex;flex-direction:column"><span><b>${bn(i + 1)}.</b> ${esc(l.truck)} · ${fmtD(l.date)}</span><span class="mut">Net ${bn(nfmt(c.n1))} / ${bn(nfmt(c.n2))} কেজি${b ? ` · <span style="color:var(--green)">বিল নং ${bn(b.no)}</span>` : ''}</span></span><span style="text-align:right;white-space:nowrap"><span class="mut">শর্টেজ ${bn(nfmt(c.sh))}</span>${c.ex ? `<br><b style="color:var(--red)">${bn(nfmt(c.ex))} কেজি বেশি</b>` : ''}</span></a>`; }).join('')}</div>` : '<div class="card mut">এখনও কোনো গাড়ি লেখা হয়নি</div>'}
+${!isOwner() ? '' : bills.some(b => billPays(b).length) ? '<div class="card warn"><b>🗑 এই RO এখন মোছা যাবে না</b><div>এর কোনো বিলে টাকা পাওয়ার লাইন আছে। মুছতে চাইলে আগে সেই টাকা পাওয়ার লাইনগুলো মুছুন বা অ্যাডভান্সে সরিয়ে দিন।</div></div>' : '<button class="btn d" id="delro">🗑 পুরো RO মুছুন (সব গাড়ি আর বিল সমেত)</button><div class="mut">মুছলে এই RO, তার ' + bn(ls.length) + 'টা গাড়ির লাইন আর ' + bn(bills.length) + 'টা বিল সবই মুছে যাবে।</div>'}`;
+  const dro = $('#delro'); if (dro) dro.onclick = async () => {
+    if (!confirm(`⚠️ প্রথম সতর্কতা\n\nRO ${ro.roNo} পুরোটা মুছতে চলেছেন।\n${bn(ls.length)}টা গাড়ির লাইন আর ${bn(bills.length)}টা বিল সমেত সব মুছে যাবে।\nসত্যিই মুছবেন?`)) return;
+    const typed = prompt(`⚠️ দ্বিতীয় সতর্কতা\n\nভুল করে হাত লেগে যাতে মুছে না যায়, তাই নিচে RO-র নম্বরটা হুবহু লিখে OK চাপুন:\n${ro.roNo}\nনা চাইলে Cancel চাপুন।`, '');
+    if (typed === null) return;
+    if (typed.trim().toLowerCase() !== String(ro.roNo).trim().toLowerCase()) { alert('নম্বর মেলেনি — RO মোছা হয়নি।'); return; }
+    dro.disabled = true; const at = Date.now();
+    for (const l of ls) await save('loads', { ...l, deleted: true, history: (l.history || []).concat([{ at: at, by: cfg.name, field: 'লাইন', old: 'ছিল', new: 'মোছা (পুরো RO মোছার সঙ্গে)' }]) });
+    for (const b of bills) await save('robills', { ...b, deleted: true, deletedBy: cfg.name, deletedAt: at });
+    await save('ros', { ...ro, deleted: true, deletedBy: cfg.name, deletedAt: at });
+    toast('RO মুছে ফেলা হয়েছে'); location.hash = '#ros';
+  };
   const mk = $('#mk'); if (mk) mk.onclick = async () => {
     if (!confirm(`${bn(open.length)}টা গাড়ির বিল বানাবেন?\nদেয় ${rs(Co.payable)}`)) return;
     mk.disabled = true; const rec = { id: uid(), no: nextNo('robills'), roId: ro.id, loadIds: open.map(l => l.id), date: $('#bd').value || today(), createdBy: cfg.name, createdAt: Date.now(), createdDev: cfg.deviceId };
