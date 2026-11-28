@@ -1,6 +1,6 @@
 'use strict';
 /* ট্রান্সপোর্ট বিল — অফলাইন অ্যাপ। ডাটা থাকে ফোনে (IndexedDB), নেট এলে মালিকের Google-এ সিঙ্ক হয়। */
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const $ = s => document.querySelector(s);
 const BN = '০১২৩৪৫৬৭৮৯';
 const bn = s => String(s).replace(/\d/g, d => BN[d]);
