@@ -1,6 +1,6 @@
 'use strict';
 /* ট্রান্সপোর্ট বিল — অফলাইন অ্যাপ। ডাটা থাকে ফোনে (IndexedDB), নেট এলে মালিকের Google-এ সিঙ্ক হয়। */
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const $ = s => document.querySelector(s);
 const BN = '০১২৩৪৫৬৭৮৯';
 const bn = s => String(s).replace(/\d/g, d => BN[d]);
@@ -332,12 +332,12 @@ function route() {
     case 'new': nav('home'); if (q.get('v')) q.set('a', 'V:' + q.get('v')); return scrForm(null, q);
     case 'edit': nav('home'); return scrForm(S.trips.get(p1));
     case 'trip': nav('home'); return scrTrip(S.trips.get(p1));
-    case 'ledger': nav('ledger'); return scrLedger(acctFromQ(q));
+    case 'ledger': nav('ledger'); return scrLedger(acctFromQ(q), q.get('m') || '');
     case 'settle': nav('settle'); return scrSettle(acctFromQ(q));
     case 'bill': nav('settle'); return scrBill(S.settlements.get(p1));
     case 'settings': nav('settings'); return scrSettings();
     case 'verify': nav('verify'); return scrVerify(q.get('c') || '', q.get('a') || '');
-    default: nav('home'); return scrHome(q.get('s') || '');
+    default: nav('home'); return scrHome(q.get('s') || '', q.get('m') || '');
   }
 }
 
@@ -445,16 +445,45 @@ function scrRemoved() {
 function tripRow(t, settled) {
   return `<a class="item" href="#trip/${t.id}"><span style="display:flex;flex-direction:column"><span style="font-size:15px"><b>${esc(t.vehicle)}</b> · ${esc(t.from)}→${esc(t.to)}</span><span class="mut">বিল ${bn(t.no)} · ${fmtD(t.date)}${settled ? ' · <span style="color:var(--green);font-weight:600">মিটেছে</span>' : ''}</span></span><b style="white-space:nowrap">${rs(net(t))}</b></a>`;
 }
-function scrHome(s) {
+const curYM = () => today().slice(0, 7);
+function addMonth(ym, d) { const [y, m] = ym.split('-').map(Number); const t = new Date(y, m - 1 + d, 1); return t.getFullYear() + '-' + pad(t.getMonth() + 1); }
+function monthBar(ym, target) {
+  const latest = [curYM()].concat(live('trips').map(t => (t.date || '').slice(0, 7))).sort().pop();
+  const prev = addMonth(ym, -1), next = addMonth(ym, 1); const canNext = next <= latest;
+  const months = [...new Set(live('trips').map(t => (t.date || '').slice(0, 7)).filter(Boolean).concat([curYM()]))].sort().reverse();
+  return `<div class="card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:6px 8px">
+<a class="btn s" href="#${target}?m=${prev}" aria-label="আগের মাস" style="min-width:48px">◀</a>
+<label for="mSel" style="flex:1;text-align:center"><select class="i" id="mSel" style="border:none;font-weight:700;font-size:18px;text-align:center;text-align-last:center;background:transparent;min-height:40px">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${monthName(m)}${m === curYM() ? ' (এই মাস)' : ''}</option>`).join('')}${months.includes(ym) ? '' : `<option value="${ym}" selected>${monthName(ym)}</option>`}</select></label>
+<a class="btn s" href="${canNext ? `#${target}?m=${next}` : '#' + target + '?m=' + ym}" aria-label="পরের মাস" style="min-width:48px${canNext ? '' : ';opacity:.35;pointer-events:none'}">▶</a></div>`;
+}
+function bindMonthBar(target) { const el = $('#mSel'); if (el) el.onchange = () => { location.hash = `#${target}?m=${el.value}`; }; }
+function scrHome(s, ym) {
   setTitle('ভাড়ার তালিকা');
   const st = settledIds(); const key = s.trim().toLowerCase(); const keyV = vkey(s);
-  let ts = live('trips').sort((a, b) => byDate(b, a));
-  if (key) ts = ts.filter(t => (keyV && t.vk.includes(keyV)) || (t.from || '').toLowerCase().includes(key) || (t.to || '').toLowerCase().includes(key) || (t.vOwner || '').toLowerCase().includes(key));
-  const shown = ts.slice(0, 150);
-  view().innerHTML = (isOwner() && pendingNames.length ? `<a class="card warn" href="#settings" style="text-decoration:none;color:inherit"><b>${pendingNames.map(esc).join(', ')} যুক্ত হতে চান</b><span class="mut">অনুমতি দিতে বা না দিতে এখানে চাপুন</span></a>` : '') + `<a class="btn o" href="#new">+ নতুন ভাড়া লিখুন</a>
-<label class="f" for="q">খুঁজুন (গাড়ি নম্বর, জায়গা বা মালিকের নাম)<input class="i" id="q" value="${esc(s)}" list="dlVeh"></label>
-${shown.length ? `<div class="list">${shown.map(t => tripRow(t, st.has(t.id))).join('')}</div>${ts.length > 150 ? `<div class="mut">আরও ${bn(ts.length - 150)}টা আছে — খুঁজে দেখুন</div>` : ''}` : `<div class="card"><div>${key ? 'কিছু পাওয়া যায়নি।' : 'এখনও কোনো ভাড়া লেখা হয়নি। উপরের বোতাম চেপে প্রথম ভাড়াটা লিখুন।'}</div></div>`}`;
-  let tm; $('#q').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { history.replaceState(null, '', '#home?s=' + encodeURIComponent(e.target.value)); const pos = e.target.selectionStart; scrHome(e.target.value); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); }, 350); };
+  const banner = isOwner() && pendingNames.length ? `<a class="card warn" href="#settings" style="text-decoration:none;color:inherit"><b>${pendingNames.map(esc).join(', ')} যুক্ত হতে চান</b><span class="mut">অনুমতি দিতে বা না দিতে এখানে চাপুন</span></a>` : '';
+  const search = `<label class="f" for="q">সব মাসে খুঁজুন (গাড়ি নম্বর, জায়গা বা মালিকের নাম)<input class="i" id="q" value="${esc(s)}" list="dlVeh"></label>`;
+  let body;
+  if (key) {
+    let ts = live('trips').sort((a, b) => byDate(b, a)).filter(t => (keyV && t.vk.includes(keyV)) || (t.from || '').toLowerCase().includes(key) || (t.to || '').toLowerCase().includes(key) || (t.vOwner || '').toLowerCase().includes(key));
+    const shown = ts.slice(0, 150);
+    body = shown.length ? `<div class="mut">${bn(ts.length)}টা ভাড়া পাওয়া গেছে</div><div class="list">${shown.map(t => tripRow(t, st.has(t.id))).join('')}</div>` : '<div class="card">কিছু পাওয়া যায়নি।</div>';
+  } else {
+    ym = ym || curYM();
+    const ts = live('trips').filter(t => (t.date || '').startsWith(ym)).sort((a, b) => byDate(b, a));
+    const tot = ts.reduce((x, t) => x + net(t), 0), fr = ts.reduce((x, t) => x + num(t.freight), 0), open = ts.filter(t => !st.has(t.id));
+    const vcount = new Set(ts.map(t => t.vk)).size;
+    const days = {}; ts.forEach(t => (days[t.date] = days[t.date] || []).push(t));
+    body = monthBar(ym, 'home') + (ts.length ? `<div class="card sum" style="gap:4px;font-size:14px">
+<div><span>ভাড়া</span><b>${bn(ts.length)}টা · ${bn(vcount)}টা গাড়ি</b></div>
+<div><span>মোট ভাড়ার টাকা</span><span>${rs(fr)}</span></div>
+<div class="tot"><span>মোট পাওনা (অ্যাডভান্স ও পেনাল্টি বাদে)</span><span>${rs(tot)}</span></div>
+<div style="color:${open.length ? 'var(--red)' : 'var(--green)'};font-weight:600"><span>${open.length ? `বিল হয়নি ${bn(open.length)}টা ভাড়া` : '✓ এই মাসের সব ভাড়ার বিল হয়ে গেছে'}</span><span>${open.length ? rs(open.reduce((x, t) => x + net(t), 0)) : ''}</span></div></div>
+${Object.keys(days).sort().reverse().map(d => `<div class="sec" style="margin-top:2px">${fmtD(d)} · ${bn(days[d].length)}টা</div><div class="list">${days[d].map(t => tripRow(t, st.has(t.id))).join('')}</div>`).join('')}`
+      : `<div class="card">${monthName(ym)}-এ কোনো ভাড়া লেখা হয়নি।${ym === curYM() && !live('trips').length ? ' উপরের বোতাম চেপে প্রথম ভাড়াটা লিখুন।' : ''}</div>`);
+  }
+  view().innerHTML = banner + `<a class="btn o" href="#new">+ নতুন ভাড়া লিখুন</a>` + (key ? search + body : body + search);
+  bindMonthBar('home');
+  let tm; $('#q').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { history.replaceState(null, '', '#home?s=' + encodeURIComponent(e.target.value)); const pos = e.target.selectionStart; scrHome(e.target.value, ym); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); }, 350); };
 }
 
 const FIELDS = [['vehicle', 'গাড়ির নম্বর'], ['vOwner', 'গাড়ির মালিক'], ['from', 'কোথা থেকে'], ['to', 'কোথায়'], ['date', 'তারিখ'], ['freight', 'ভাড়া', 1], ['advance', 'অ্যাডভান্স', 1], ['shortage', 'শর্টেজ'], ['penalty', 'শর্টেজের পেনাল্টি', 1]];
@@ -532,7 +561,7 @@ function scrTrip(t) {
   const settled = settledIds().has(t.id); const v = S.vehicles.get(t.vk) || {};
   const hist = (t.history || []).slice().reverse().map(h => h.kind === 'new'
     ? `<div class="hist"><div class="mut">${fmtT(h.at)} · <span style="color:var(--green);font-weight:600">নতুন বিল</span></div><div><b>${esc(h.by)}</b> বিলটা লিখেছেন</div></div>`
-    : h.kind === 'del' ? `<div class="hist"><div class="mut">${fmtT(h.at)}</div><div><b>${esc(h.by)}</b> বিলটা বাতিল করেছেন</div></div>`
+    : h.kind === 'del' ? `<div class="hist"><div class="mut">${fmtT(h.at)}</div><div><b>${esc(h.by)}</b> বিলটা মুছেছেন</div></div>`
     : `<div class="hist"><div class="mut">${fmtT(h.at)} · <span style="color:var(--orange);font-weight:600">বদল</span></div><div><b>${esc(h.by)}</b> বদলেছেন</div><div style="font-size:14px;color:#4a5260">${esc(h.field)}: <s>${esc(h.old)}</s> → <b style="color:var(--ink)">${esc(h.new)}</b></div></div>`).join('');
   view().innerHTML = `<div class="wide2"><div style="display:flex;flex-direction:column;gap:14px"><div class="card">
 <div class="row"><b style="font-size:18px">${esc(t.vehicle)}</b>${settled ? '<span class="chip g">মিটেছে</span>' : '<span class="chip n">এখনও বিল হয়নি</span>'}</div>
@@ -543,7 +572,7 @@ ${t.shortage ? `<div>শর্টেজ: ${esc(t.shortage)}</div>` : ''}
 <div class="g2"><a class="btn" href="#edit/${t.id}">বদলান</a><button class="btn" id="dl">PDF নামান</button></div>
 <button class="btn w" id="sh" disabled>PDF তৈরি হচ্ছে…</button>
 <a class="btn" href="#ledger?a=${encodeURIComponent(acctOfVk(t.vk))}">${acctOfVk(t.vk).startsWith('O:') ? 'এই মালিকের খাতা দেখুন' : 'এই গাড়ির খাতা দেখুন'}</a>
-${isOwner() && !settled ? '<button class="btn d" id="del">বিলটা বাতিল করুন</button><div class="mut">বাতিল বিল খাতা থেকে মোছে না — যাচাই করলে "বাতিল" দেখাবে।</div>' : ''}
+${!isOwner() ? '<div class="mut">বিল মোছা শুধু মালিক করতে পারেন।</div>' : settled ? (() => { const ss = tripSettlement(t); return `<div class="card warn"><b>🗑 এই বিল এখন মোছা যাবে না</b><div>এই ভাড়া একসঙ্গে বিল নং ${bn(ss.no)}-এ ধরা আছে। মুছতে চাইলে আগে <a href="#bill/${ss.id}">সেই একসঙ্গে বিলটা</a> মুছুন।</div></div>`; })() : '<button class="btn d" id="del">🗑 বিলটা মুছুন</button><div class="mut">মোছা বিল তালিকা থেকে সরে যায়, কিন্তু কে কবে মুছেছে সেই রেকর্ড থাকে — যাচাই করলে "বাতিল" দেখায়।</div>'}
 </div><div style="display:flex;flex-direction:column;gap:10px"><div class="sec">কে লিখেছে, কে বদলেছে</div><div class="mut">এটা শুধু অ্যাপে দেখা যায়, PDF-এ যায় না।</div><div class="card" style="gap:12px">${hist || '<div class="mut">কোনো রেকর্ড নেই</div>'}</div></div></div>`;
   let blob = null; const name = tripFile(t);
   makePdf(tripPdfPages(t)).then(b => { blob = b; const sh = $('#sh'); if (sh) { sh.disabled = false; sh.textContent = 'PDF → WhatsApp'; } }).catch(() => { const sh = $('#sh'); if (sh) sh.textContent = 'PDF তৈরি হয়নি'; });
@@ -551,7 +580,7 @@ ${isOwner() && !settled ? '<button class="btn d" id="del">বিলটা বা
   $('#dl').onclick = async () => download(blob || await makePdf(tripPdfPages(t)), name);
   const del = $('#del'); if (del) del.onclick = async () => {
     if (!twiceSure(t.no, 'ভাড়ার')) return;
-    const r = { ...t, deleted: true, history: (t.history || []).concat([{ at: Date.now(), by: cfg.name, kind: 'del' }]) }; await save('trips', r); toast('বাতিল হয়েছে'); location.hash = '#home';
+    const r = { ...t, deleted: true, history: (t.history || []).concat([{ at: Date.now(), by: cfg.name, kind: 'del' }]) }; await save('trips', r); toast('বিল মুছে ফেলা হয়েছে'); location.hash = '#home';
   };
 }
 
@@ -562,17 +591,24 @@ function bindVehPicker(target) { const el = $('#vp'); const go = () => { const a
 const acctFromQ = q => q.get('a') || (q.get('v') ? acctOfVk(q.get('v')) : '');
 function dueOf(a, st) { st = st || settledIds(); return carryOf(a) + tripsOf(a).filter(t => !st.has(t.id)).reduce((x, t) => x + net(t), 0); }
 
-function scrLedger(a) {
+function scrLedgerMonth(ym) {
+  ym = ym || curYM(); const st = settledIds();
+  const accts = ownersLive().map(o => o.id).concat(vehiclesLive().filter(v => !acctOfVk(v.id).startsWith('O:')).map(v => 'V:' + v.id));
+  const row = (x, mt) => { const due = dueOf(x, st); const s = statusOf(due); const isO = x.startsWith('O:'); const o = isO ? S.vehicles.get(x) : null; const vs = acctVehicles(x);
+    const sub = mt.length ? `${bn(mt.length)}টা ভাড়া · পাওনা ${rs(mt.reduce((q, t) => q + net(t), 0))}${mt.some(t => !st.has(t.id)) ? ` · <span style="color:var(--red)">বিল হয়নি ${bn(mt.filter(t => !st.has(t.id)).length)}টা</span>` : ''}` : (isO ? bn(vs.length) + 'টা গাড়ি' : 'এই মাসে ভাড়া নেই');
+    return `<a class="item" href="#ledger?a=${encodeURIComponent(x)}"><span style="display:flex;flex-direction:column"><b>${esc(acctLabel(x))}${o && o.phone ? `<span class="mut" style="font-weight:400"> · ${esc(o.phone)}</span>` : ''}</b>${isO ? `<span class="mut">${vs.map(v => esc(vehicleLabel(v))).join(', ')}</span>` : ''}<span class="mut">${sub}</span></span><span class="chip ${s.cls}">${s.cls === 'g' ? '✓ মিটে গেছে' : s.text + ' ' + rs(Math.abs(due))}</span></a>`; };
+  const withTrips = [], dueOnly = [];
+  accts.forEach(x => { const mt = tripsOf(x).filter(t => (t.date || '').startsWith(ym)); if (mt.length) withTrips.push([x, mt]); else if (Math.abs(dueOf(x, st)) > 0.5) dueOnly.push([x, mt]); });
+  withTrips.sort((p, q) => acctLabel(p[0]).localeCompare(acctLabel(q[0])));
+  view().innerHTML = monthBar(ym, 'ledger') + `<div class="sec">${monthName(ym)}-এ যাদের ভাড়া হয়েছে (${bn(withTrips.length)})</div><div class="list">${withTrips.map(([x, mt]) => row(x, mt)).join('') || '<div class="item mut">এই মাসে কোনো ভাড়া নেই</div>'}</div>
+${dueOnly.length ? `<div class="sec">এই মাসে ভাড়া নেই, কিন্তু হিসাব বাকি</div><div class="list">${dueOnly.map(([x, mt]) => row(x, mt)).join('')}</div>` : ''}
+${vehPicker(null)}<div class="mut">ডানদিকের রঙ: পুরো হিসাব মিলিয়ে এখন কত বাকি। নাম চাপলে তাঁর সব মাসের খাতা খুলবে।</div>`;
+  bindMonthBar('ledger'); bindVehPicker('ledger');
+}
+function scrLedger(a, ym) {
   setTitle('গাড়ির খাতা');
   const st = settledIds();
-  if (!a) {
-    const accts = ownersLive().map(o => o.id).concat(vehiclesLive().filter(v => !acctOfVk(v.id).startsWith('O:')).map(v => 'V:' + v.id));
-    const rows = accts.map(x => { const due = dueOf(x, st); const s = statusOf(due); const vs = acctVehicles(x); const isO = x.startsWith('O:');
-      const o = isO ? S.vehicles.get(x) : null;
-      return `<a class="item" href="#ledger?a=${encodeURIComponent(x)}"><span style="display:flex;flex-direction:column"><b>${esc(acctLabel(x))}${o && o.phone ? `<span class="mut" style="font-weight:400"> · ${esc(o.phone)}</span>` : ''}</b><span class="mut">${isO ? bn(vs.length) + 'টা গাড়ি: ' + vs.map(v => esc(vehicleLabel(v))).join(', ') : (S.vehicles.get(vs[0]) || {}).ownerName ? esc(S.vehicles.get(vs[0]).ownerName) : 'গাড়ি'}</span></span><span class="chip ${s.cls}">${s.cls === 'g' ? '✓ মিটে গেছে' : s.text + ' ' + rs(Math.abs(due))}</span></a>`; });
-    view().innerHTML = vehPicker(null) + `<div class="list">${rows.join('') || '<div class="item mut">এখনও কোনো গাড়ি নেই</div>'}</div>`;
-    bindVehPicker('ledger'); return;
-  }
+  if (!a) return scrLedgerMonth(ym);
   const isO = a.startsWith('O:'); const o = isO ? S.vehicles.get(a) : null; const vs = acctVehicles(a);
   const ts = tripsOf(a); const ss = settlementsOf(a);
   const unsettled = ts.filter(t => !st.has(t.id)); const unsTotal = unsettled.reduce((x, t) => x + net(t), 0); const carry = carryOf(a); const due = carry + unsTotal; const s = statusOf(due);
@@ -669,12 +705,12 @@ function scrBill(s) {
 <button class="btn w" id="sh" disabled>PDF তৈরি হচ্ছে…</button>
 <button class="btn" id="dl">PDF নামান</button>
 <a class="btn" href="#ledger?a=${encodeURIComponent(a)}">খাতায় ফিরুন</a>
-${isOwner() && isLast ? '<button class="btn d" id="del">এই বিলটা বাতিল করুন</button><div class="mut">বাতিল করলে এই বিলের ভাড়াগুলো আবার "বিল হয়নি" তালিকায় ফিরে যাবে।</div>' : ''}`;
+${!isOwner() ? '<div class="mut">বিল মোছা শুধু মালিক করতে পারেন।</div>' : isLast ? '<button class="btn d" id="del">🗑 এই একসঙ্গে বিলটা মুছুন</button><div class="mut">মুছলে এই বিলের ভাড়াগুলো আবার "বিল হয়নি" তালিকায় ফিরে যাবে, আর আগের বাকি যেমন ছিল তেমন হয়ে যাবে।</div>' : (() => { const ss = settlementsOf(a); const last = ss[ss.length - 1]; return `<div class="card warn"><b>🗑 এই বিল এখন মোছা যাবে না</b><div>এর পরে বিল নং ${bn(last.no)} হয়েছে, যেখানে এই বিলের বাকি টাকা ধরা আছে। শুধু সবশেষ বিলটা মোছা যায় — আগে <a href="#bill/${last.id}">বিল নং ${bn(last.no)}</a> মুছুন।</div></div>`; })()}`;
   let blob = null; const name = settleFile(s);
   makePdf(settlePdfPages(s)).then(b => { blob = b; const sh = $('#sh'); if (sh) { sh.disabled = false; sh.textContent = 'PDF → WhatsApp'; } }).catch(() => { const sh = $('#sh'); if (sh) sh.textContent = 'PDF তৈরি হয়নি'; });
   $('#sh').onclick = () => blob && shareFile(blob, name, v.whatsapp || v.phone);
   $('#dl').onclick = async () => download(blob || await makePdf(settlePdfPages(s)), name);
-  const del = $('#del'); if (del) del.onclick = async () => { if (!twiceSure(s.no, 'একসঙ্গে')) return; await save('settlements', { ...s, deleted: true, deletedBy: cfg.name, deletedAt: Date.now() }); toast('বাতিল হয়েছে'); location.hash = '#ledger?a=' + encodeURIComponent(a); };
+  const del = $('#del'); if (del) del.onclick = async () => { if (!twiceSure(s.no, 'একসঙ্গে')) return; await save('settlements', { ...s, deleted: true, deletedBy: cfg.name, deletedAt: Date.now() }); toast('বিল মুছে ফেলা হয়েছে'); location.hash = '#ledger?a=' + encodeURIComponent(a); };
 }
 
 async function scrSettings() {
@@ -726,10 +762,10 @@ ${own && cfg.scriptUrl ? `<div class="sec">মোবাইল যুক্ত �
 }
 /* ---------- মোছার আগে দুবার সতর্কতা ---------- */
 function twiceSure(no, what) {
-  if (!confirm(`⚠️ প্রথম সতর্কতা\n\n${what} বিল নং ${bn(no)} বাতিল করতে চলেছেন।\nসত্যিই বাতিল করবেন?`)) return false;
-  const typed = prompt(`⚠️ দ্বিতীয় সতর্কতা\n\nভুল করে হাত লেগে যাতে বাতিল না হয়, তাই নিচে বিলের নম্বরটা (${bn(no)}) লিখে OK চাপুন।\nনা চাইলে Cancel চাপুন।`, '');
+  if (!confirm(`⚠️ প্রথম সতর্কতা\n\n${what} বিল নং ${bn(no)} মুছতে চলেছেন।\nসত্যিই মুছবেন?`)) return false;
+  const typed = prompt(`⚠️ দ্বিতীয় সতর্কতা\n\nভুল করে হাত লেগে যাতে মুছে না যায়, তাই নিচে বিলের নম্বরটা (${bn(no)}) লিখে OK চাপুন।\nনা চাইলে Cancel চাপুন।`, '');
   if (typed === null) return false;
-  if (num(typed) !== Number(no)) { alert('নম্বর মেলেনি — বিল বাতিল হয়নি।'); return false; }
+  if (num(typed) !== Number(no)) { alert('নম্বর মেলেনি — বিল মোছা হয়নি।'); return false; }
   return true;
 }
 
