@@ -137,30 +137,40 @@ function makePdf(pages) {
   });
   pdfChain = job.catch(() => {}); return job;
 }
-function headHTML() { const h = heading(); return `<div class="ph"><div class="pc">${esc(h.company)}</div><div class="po">মালিক: ${esc(h.owner)}</div><div class="pa">${esc(h.addr)}</div></div>`; }
+function fitsPage(html) { // পাতাটা সত্যিই A4-এর মধ্যে ধরছে কিনা মেপে দেখে
+  let m = document.getElementById('pdfmeasure'); if (!m) { m = document.createElement('div'); m.id = 'pdfmeasure'; m.style.cssText = 'position:fixed;left:-20000px;top:0'; document.body.appendChild(m); }
+  m.innerHTML = html.replace('<div class="pg">', '<div class="pg" style="height:auto;min-height:842px">');
+  const h = m.firstChild.scrollHeight; m.innerHTML = ''; return h <= 842;
+}
+function bandHTML(title, no, date, tag) {
+  const h = heading();
+  return `<div class="band"><div><div class="pc">${esc(h.company)}</div><div class="po">মালিক: ${esc(h.owner)}</div><div class="pa">${esc(h.addr)}</div></div>
+<div class="doc"><div class="dt">${title}</div><div class="dn">নং ${bn(no)}</div><div class="dd">${fmtD(date)}</div>${tag ? `<div class="tag">${tag}</div>` : ''}</div></div><div class="accent"></div>`;
+}
+function contBand(label, no, page) { const h = heading(); return `<div class="band small"><div class="pc">${esc(h.company)}</div><div class="dd">${esc(label)} · বিল নং ${bn(no)} · পাতা ${bn(page)}</div></div><div class="accent"></div>`; }
+const ib = (l, v) => `<div class="ib"><div class="l">${l}</div><div class="v">${v}</div></div>`;
 function sigBlock() {
   const sig = (S.shared.get('heading') || {}).sig;
-  return `<div class="sig" style="align-items:flex-end"><div>গাড়ির মালিকের সই</div><div style="border-top:none;padding:0;display:flex;flex-direction:column;align-items:center">${sig ? `<img src="${sig}" style="max-width:170px;max-height:62px;margin-bottom:2px" alt="">` : ''}<div style="border-top:1px solid #9aa0a8;padding-top:6px;width:180px;text-align:center">কোম্পানির পক্ষে সই</div></div></div>`;
+  return `<div class="sig"><div><div class="sp"></div><div class="sl">গাড়ির মালিকের সই</div></div><div><div class="sp">${sig ? `<img src="${sig}" alt="">` : ''}</div><div class="sl">কোম্পানির পক্ষে সই</div></div></div>`;
 }
+const footHTML = (kind, r, noQr) => `<div class="foot">${noQr ? '<div></div>' : vcStrip(kind, r)}${sigBlock()}</div><div class="bot"></div>`;
 function tripPdfPages(t) {
-  const n = net(t);
-  return [`<div class="pg" style="position:relative">${headHTML()}
-<div style="display:flex;justify-content:space-between;font-size:14px"><div><b>বিল নং:</b> ${bn(t.no)}</div><div><b>তারিখ:</b> ${fmtD(t.date)}</div></div>
-<table><tbody>
-<tr><td style="width:45%;color:#4a5260">গাড়ির নম্বর</td><td style="font-weight:600">${esc(t.vehicle)}</td></tr>
-${t.vOwner ? `<tr><td style="color:#4a5260">গাড়ির মালিক</td><td>${esc(t.vOwner)}</td></tr>` : ''}
-<tr><td style="color:#4a5260">কোথা থেকে → কোথায়</td><td>${esc(t.from)} → ${esc(t.to)}</td></tr>
-<tr><td style="color:#4a5260">শর্টেজ (মাল বই অনুযায়ী)</td><td>${t.shortage ? esc(t.shortage) : '—'}</td></tr>
-</tbody></table>
-<table><tbody>
-<tr><td style="width:60%">ভাড়া</td><td class="r">${rs(t.freight)}</td></tr>
+  const n = net(t); const ss = tripSettlement(t);
+  return [`<div class="pg">${bandHTML('ভাড়ার বিল', t.no, t.date, ss ? 'একসঙ্গে বিল নং ' + bn(ss.no) + '-এ ধরা' : '')}
+<div class="body">
+<div class="info">${ib('গাড়ির নম্বর', esc(t.vehicle))}${ib('গাড়ির মালিক', t.vOwner ? esc(t.vOwner) : '—')}${ib('যাত্রা', esc(t.from) + ' → ' + esc(t.to))}${ib('শর্টেজ (মাল বই অনুযায়ী)', t.shortage ? esc(t.shortage) : '—')}</div>
+<table><thead><tr><th>বিবরণ</th><th class="r">টাকা</th></tr></thead><tbody>
+<tr><td>ভাড়া</td><td class="r">${rs(t.freight)}</td></tr>
 <tr><td>অ্যাডভান্স (বাদ)</td><td class="r">− ${rs(t.advance)}</td></tr>
 <tr><td>শর্টেজের পেনাল্টি (বাদ)</td><td class="r">− ${rs(t.penalty)}</td></tr>
-<tr style="background:#eef2f7"><td style="font-weight:700;font-size:16px;border-bottom:none">বাকি পাওনা</td><td class="r" style="font-weight:700;font-size:16px;border-bottom:none">${rs(n)}</td></tr>
+<tr class="tot"><td style="font-size:15px">বাকি পাওনা</td><td class="r" style="font-size:16px">${rs(n)}</td></tr>
 </tbody></table>
-<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div style="font-size:13px;color:#4a5260">কথায়: ${n < 0 ? 'ঋণাত্মক ' : ''}${words(n)} টাকা মাত্র</div>${(() => { const s = tripSettlement(t); return s ? STAMP('একসঙ্গে বিল নং ' + bn(s.no) + '-এ ধরা') : ''; })()}</div>
-${vcStrip('trip', t)}
-${sigBlock()}</div>`];
+<div class="words">কথায়: ${n < 0 ? 'ঋণাত্মক ' : ''}${words(n)} টাকা মাত্র</div>
+</div>${footHTML('trip', t)}</div>`];
+}
+function chainOf(s) { // যে বিল থেকে হিসাব শেষবার শূন্য হয়েছিল, সেখান থেকে এই বিল পর্যন্ত
+  const ss = settlementsOf(acctOfSet(s)); let i = ss.findIndex(x => x.id === s.id); if (i < 0) return [s];
+  let k = i; while (k > 0 && Math.abs(num(ss[k - 1].carry)) > 0.5) k--; return ss.slice(k, i + 1);
 }
 function settlePdfPages(s) {
   const trips0 = (s.tripIds || []).map(id => S.trips.get(id)).filter(Boolean);
@@ -170,36 +180,45 @@ function settlePdfPages(s) {
   const groups = multi ? [...new Set(trips.map(t => t.vk))] : [null];
   groups.forEach(g => {
     const gt = g ? trips.filter(t => t.vk === g) : trips;
-    gt.forEach(t => { n++; rows.push(`<tr><td>${bn(n)}</td><td>${fmtDs(t.date)}</td>${multi ? `<td style="white-space:nowrap">${esc(t.vehicle)}</td>` : ''}<td>${esc(t.from)}→${esc(t.to)}</td><td class="r">${inr(t.freight)}</td><td class="r">${inr(t.advance)}</td><td>${t.shortage ? esc(t.shortage) : '—'}</td><td class="r">${num(t.penalty) ? inr(t.penalty) : '—'}</td><td class="r">${inr(net(t))}</td></tr>`); });
-    if (g) rows.push(`<tr style="background:#f7f8fa"><td colspan="8" style="font-weight:600">${esc(vehicleLabel(g))} — ${bn(gt.length)}টা ভাড়া</td><td class="r" style="font-weight:700">${inr(gt.reduce((a, t) => a + net(t), 0))}</td></tr>`);
+    gt.forEach(t => { n++; rows.push(`<tr><td>${bn(n)}</td><td>${fmtDs(t.date)}</td>${multi ? `<td style="white-space:nowrap">${esc(t.vehicle)}</td>` : ''}<td>${esc(t.from)}→${esc(t.to)}</td><td class="r">${inr(t.freight)}</td><td class="r">${inr(t.advance)}</td><td>${t.shortage ? esc(t.shortage) : '—'}</td><td class="r">${num(t.penalty) ? inr(t.penalty) : '—'}</td><td class="r"><b>${inr(net(t))}</b></td></tr>`); });
+    if (g) rows.push(`<tr class="sub"><td colspan="8">${esc(vehicleLabel(g))} — ${bn(gt.length)}টা ভাড়া</td><td class="r">${inr(gt.reduce((a, t) => a + net(t), 0))}</td></tr>`);
   });
   const sumF = trips.reduce((a, t) => a + num(t.freight), 0), sumA = trips.reduce((a, t) => a + num(t.advance), 0), sumP = trips.reduce((a, t) => a + num(t.penalty), 0);
-  const totRow = `<tr style="background:#eef2f7"><td colspan="${multi ? 4 : 3}" style="font-weight:700">মোট</td><td class="r" style="font-weight:700">${inr(sumF)}</td><td class="r" style="font-weight:700">${inr(sumA)}</td><td></td><td class="r" style="font-weight:700">${inr(sumP)}</td><td class="r" style="font-weight:700">${inr(s.tripsTotal)}</td></tr>`;
-  const thead = `<thead><tr><th>ক্রম</th><th>তারিখ</th>${multi ? '<th>গাড়ি</th>' : ''}<th>যাত্রা</th><th class="r">ভাড়া</th><th class="r">অ্যাডভান্স</th><th>শর্টেজ</th><th class="r">${multi ? 'পেনাল্টি' : 'শর্টেজের পেনাল্টি'}</th><th class="r">পাওনা</th></tr></thead>`;
-  const st = statusOf(s.carry);
-  const prev = num(s.prevDue);
-  const summary = `<div style="display:flex;flex-direction:column;gap:6px;font-size:14px;margin-left:auto;width:290px">
-${trips.length ? `<div style="display:flex;justify-content:space-between"><span>এবারের পাওনা</span><span>${rs(s.tripsTotal)}</span></div>` : ''}
-${prev ? `<div style="display:flex;justify-content:space-between"><span>${prev > 0 ? 'আগের বাকি' : 'আগে বেশি দেওয়া (বাদ)'}</span><span>${prev > 0 ? '' : '− '}${rs(Math.abs(prev))}</span></div>` : ''}
-<div style="display:flex;justify-content:space-between;font-weight:700"><span>মোট পাওনা</span><span>${rs(s.total)}</span></div>
-<div style="display:flex;justify-content:space-between"><span>দেওয়া হলো (${fmtD(s.date)})</span><span>${rs(s.paid)}</span></div>
-<div class="box${st.cls === 'g' ? ' ok' : ''}"><span>${st.text}</span><span>${st.cls === 'g' ? '✓' : rs(Math.abs(s.carry))}</span></div></div>`;
-  const isO = s.acct && s.acct.startsWith('O:');
-  const veh = `<div style="display:flex;justify-content:space-between;font-size:13px;gap:10px"><div>${isO ? `<b>গাড়ির মালিক:</b> ${esc(s.vOwner)}${s.ownerPhone ? ' · ' + esc(s.ownerPhone) : ''}<br><b>গাড়ি:</b> ${esc(s.vehicle)}` : `<b>গাড়ি:</b> ${esc(s.vehicle)}${s.vOwner ? ' (' + esc(s.vOwner) + ')' : ''}`}</div><div><b>বিল নং:</b> ${bn(s.no)} · <b>তারিখ:</b> ${fmtD(s.date)}</div></div>`;
-  const period = `<div style="font-size:13px;background:#f5f3ee;padding:6px 10px;border-radius:6px">${s.from ? `<b>সময়:</b> ${fmtD(s.from)} থেকে ${fmtD(s.to)} · ` : ''}মোট ${bn(trips.length)}টা ভাড়া</div>`;
-  // পাতা ভাগ: প্রথম পাতায় ১৬টা, পরের পাতায় ২৪টা লাইন; শেষে হিসাবের জন্য জায়গা লাগে
-  const paidStamp = num(s.carry) <= 0.5 ? STAMP('পরিশোধিত') : '';
-  const tail = vcStrip('settle', s) + sigBlock();
-  const sumRow = `<div style="display:flex;justify-content:space-between;align-items:flex-start">${paidStamp || '<div></div>'}${summary}</div>`;
-  const pages = []; let i = 0, first = true;
-  const all = rows.concat([totRow]);
-  if (!trips.length) { pages.push(`<div class="pg">${headHTML()}${veh}${period}${sumRow}${tail}</div>`); return pages; }
+  const totRow = `<tr class="tot"><td colspan="${multi ? 4 : 3}">মোট</td><td class="r">${inr(sumF)}</td><td class="r">${inr(sumA)}</td><td></td><td class="r">${inr(sumP)}</td><td class="r">${inr(s.tripsTotal)}</td></tr>`;
+  const thead = `<thead><tr><th>ক্রম</th><th>তারিখ</th>${multi ? '<th>গাড়ি</th>' : ''}<th>যাত্রা</th><th class="r">ভাড়া</th><th class="r">অ্যাডভান্স</th><th>শর্টেজ</th><th class="r">পেনাল্টি</th><th class="r">পাওনা</th></tr></thead>`;
+  const st = statusOf(s.carry); const prev = num(s.prevDue); const isO = s.acct && s.acct.startsWith('O:');
+  const chain = chainOf(s); const opening = num(chain[0].prevDue);
+  const earlierBills = chain.slice(0, -1).reduce((a, x) => a + num(x.tripsTotal), 0);
+  const totalDue = opening + earlierBills + num(s.tripsTotal); const pays = chain.filter(x => num(x.paid)); const totalPaid = pays.reduce((a, x) => a + num(x.paid), 0);
+  const payTable = `<table class="t pay"><thead><tr><th>টাকা দেওয়ার তারিখ</th><th>বিল নং</th><th class="r">টাকা</th></tr></thead><tbody>
+${pays.map(x => `<tr><td>${fmtD(x.date)}</td><td>${bn(x.no)}</td><td class="r">${rs(x.paid)}</td></tr>`).join('') || '<tr><td colspan="3">এখনও কোনো টাকা দেওয়া হয়নি</td></tr>'}
+<tr class="tot"><td colspan="2">মোট দেওয়া</td><td class="r">${rs(totalPaid)}</td></tr></tbody></table>`;
+  const summary = `<div class="sumc">
+${opening ? `<div class="ln"><span>${opening > 0 ? 'আগের বাকি' : 'আগে বেশি দেওয়া (বাদ)'}</span><span>${opening > 0 ? '' : '− '}${rs(Math.abs(opening))}</span></div>` : ''}
+${earlierBills ? `<div class="ln"><span>আগের বিলের পাওনা${chain.length > 2 ? ` (নং ${bn(chain[0].no)}–${bn(chain[chain.length - 2].no)})` : ` (নং ${bn(chain[0].no)})`}</span><span>${rs(earlierBills)}</span></div>` : ''}
+${trips.length ? `<div class="ln"><span>${earlierBills || opening ? 'এই বিলের পাওনা' : 'এবারের পাওনা'}</span><span>${rs(s.tripsTotal)}</span></div>` : ''}
+<div class="ln" style="font-weight:700"><span>মোট পাওনা</span><span>${rs(totalDue)}</span></div>
+<div class="ln"><span>মোট দেওয়া</span><span>− ${rs(totalPaid)}</span></div>
+<div class="ln big${st.cls === 'g' ? ' ok' : ''}"><span>${st.cls === 'g' ? '✓ সব পরিশোধ' : st.text}</span><span>${st.cls === 'g' ? rs(0) : rs(Math.abs(s.carry))}</span></div></div>`;
+  const words1 = num(s.carry) > 0.5 ? `<div class="words" style="text-align:right">বাকি কথায়: ${words(s.carry)} টাকা মাত্র</div>` : '';
+  const info = `<div class="info">${isO ? ib('গাড়ির মালিক', esc(s.vOwner) + (s.ownerPhone ? ' · ' + esc(s.ownerPhone) : '')) + ib('গাড়ি', esc(s.vehicle)) : ib('গাড়ির নম্বর', esc(s.vehicle)) + ib('গাড়ির মালিক', s.vOwner ? esc(s.vOwner) : '—')}${ib('সময়', s.from ? fmtD(s.from) + ' থেকে ' + fmtD(s.to) : '—')}${ib('মোট ভাড়া', bn(trips.length) + 'টা')}</div>`;
+  const tag = num(s.carry) <= 0.5 ? '✓ পরিশোধিত' : '';
+  const label = isO ? s.vOwner : s.vehicle;
+  const pages = [];
+  const tail = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px"><div style="width:250px;flex:none">${payTable}</div>${summary}</div>` + words1;
+  if (!trips.length) { pages.push(`<div class="pg">${bandHTML('একসঙ্গে বিল', s.no, s.date, tag)}<div class="body">${info}${tail}</div>${footHTML('settle', s)}</div>`); return pages; }
+  const all = rows.concat([totRow]); let i = 0, page = 1;
+  const build = (pg, chunk, withTail) => `<div class="pg">${pg === 1 ? bandHTML('একসঙ্গে বিল', s.no, s.date, tag) : contBand(label, s.no, pg)}<div class="body">${pg === 1 ? info : ''}<table class="t">${thead}<tbody>${chunk.join('')}</tbody></table>${withTail ? tail : ''}</div>${withTail ? footHTML('settle', s) : `<div class="foot">${vcStrip('settle', s)}<div class="words">পরের পাতায় চলবে →</div></div><div class="bot"></div>`}</div>`;
   while (i < all.length) {
-    const cap = first ? 13 : 20; const chunk = all.slice(i, i + cap); i += cap;
-    const last = i >= all.length; const roomForSum = chunk.length <= cap - 7;
-    pages.push(`<div class="pg" style="position:relative">${first ? headHTML() + veh + period : `<div style="font-size:13px;color:#5d6470">${esc(isO ? s.vOwner : s.vehicle)} · বিল নং ${bn(s.no)} · পরের পাতা</div>`}<table class="t">${thead}<tbody>${chunk.join('')}</tbody></table>${last && roomForSum ? sumRow + tail : ''}</div>`);
-    if (last && !roomForSum) pages.push(`<div class="pg" style="position:relative"><div style="font-size:13px;color:#5d6470">${esc(isO ? s.vOwner : s.vehicle)} · বিল নং ${bn(s.no)}</div>${sumRow}${tail}</div>`);
-    first = false;
+    let n = 1; while (i + n < all.length && fitsPage(build(page, all.slice(i, i + n + 1), false))) n++;
+    let chunk = all.slice(i, i + n); const last = i + n >= all.length;
+    if (last && fitsPage(build(page, chunk, true))) { pages.push(build(page, chunk, true)); break; }
+    if (last) { // শেষ পাতায় হিসাব না ধরলে কয়েকটা লাইন পরের পাতায় পাঠাই, যাতে হিসাব একা না পড়ে
+      let m = chunk.length; while (m > 1 && !fitsPage(build(page + 1, chunk.slice(m - 1), true))) m--;
+      const keep = Math.max(1, Math.min(chunk.length - 3, m - 1)); // পরের পাতায় অন্তত ৩টা লাইন যাক
+      pages.push(build(page, chunk.slice(0, keep), false)); i += keep; page++; continue;
+    }
+    pages.push(build(page, chunk, false)); i += n; page++;
   }
   return pages;
 }
