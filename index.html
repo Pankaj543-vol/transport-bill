@@ -46,7 +46,7 @@ input.i:focus{outline:2px solid var(--navy);outline-offset:0}
 .sum div{display:flex;justify-content:space-between}
 .minus{color:var(--rust)}
 .tot{border-top:1px dashed #9aa0a8;padding-top:6px;font-weight:700;font-size:17px}
-.list a.item{display:flex;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid #eceef1;text-decoration:none;color:var(--ink)}
+.list a.item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid #eceef1;text-decoration:none;color:var(--ink)}
 .list a.item:last-child{border-bottom:none}
 .list{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .tr{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid #eceef1}
@@ -88,7 +88,7 @@ input.i:focus{outline:2px solid var(--navy);outline-offset:0}
 <a href="#settings" data-n="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>সেটিং</a>
 </nav>
 <div id="pdfstage" aria-hidden="true"></div>
-<datalist id="dlVeh"></datalist><datalist id="dlPlace"></datalist>
+<datalist id="dlVeh"></datalist><datalist id="dlPlace"></datalist><datalist id="dlAcct"></datalist><datalist id="dlOwner"></datalist>
 <script src="vendor/html2canvas.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/qrcode.js"></script>
