@@ -72,13 +72,44 @@ class ClipSound{ /* read in order; keeps the pitch when the speed changes */
     this.tail=[0,1].map(c=>x[c].slice(best+H,best+2*H));this.a+=H*this.v;this.t.drop(this.a-S)}
   const o=this.q.map(q=>q.slice(0,n));this.q=this.q.map(q=>q.slice(n));return o}
  close(){this.t.close()}}
+/* steady background noise (fan, hum): learn it from the quietest moments, then turn it down */
+const FN=2048,FH=512,WIN=Float32Array.from({length:FN},(_,i)=>Math.sqrt(.5-.5*Math.cos(2*Math.PI*i/FN))),TC=Float32Array.from({length:FN/2},(_,i)=>Math.cos(2*Math.PI*i/FN)),TS=Float32Array.from({length:FN/2},(_,i)=>Math.sin(2*Math.PI*i/FN)),REV=(()=>{const r=new Uint16Array(FN);for(let i=0;i<FN;i++)r[i]=(r[i>>1]>>1)|(i&1?FN>>1:0);return r})();
+function fft(a,b,inv){for(let i=0;i<FN;i++){const j=REV[i];if(j>i){let t=a[i];a[i]=a[j];a[j]=t;t=b[i];b[i]=b[j];b[j]=t}}for(let s=2;s<=FN;s<<=1){const h=s>>1,q=FN/s;for(let i=0;i<FN;i+=s)for(let k=0;k<h;k++){const c=TC[k*q],w=inv?TS[k*q]:-TS[k*q],u=i+k,v=u+h,x=a[v]*c-b[v]*w,y=a[v]*w+b[v]*c;a[v]=a[u]-x;b[v]=b[u]-y;a[u]+=x;b[u]+=y}}}
+const power=(a,b,o)=>{for(let k=0;k<=FN/2;k++){const m=(FN-k)%FN;o[k]=(a[k]*a[k]+b[k]*b[k]+a[m]*a[m]+b[m]*b[m])/2}return o};
+const NP=new Map();
+async function noiseProfile(L,c){const key=[c.media,c.in.toFixed(1),c.out.toFixed(1)].join();if(NP.has(key))return NP.get(key);
+ let p=PK[c.media];if(!p?.length)p=PK[c.media]=await computePeaks(c.media);const w=[],a0=Math.ceil(c.in*20),b0=Math.min(p.length,Math.floor(c.out*20))-10;for(let i=a0;i<=b0;i+=5){let m=0;for(let j=i;j<i+10;j++)m=Math.max(m,p[j]);if(m>=.1)w.push([m,i/20])}
+ w.sort((x,y)=>x[0]-y[0]);const pick=[];for(const x of w){if(pick.every(y=>Math.abs(y-x[1])>=.5))pick.push(x[1]);if(pick.length==8)break}if(!pick.length)return null;
+ const tr=(await input(c.media)).a,rows=[];for(const t of pick){const k=new Track48(L,tr,t),d=await k.read(0,24000);k.close();const sum=new Float64Array(FN/2+1),o=new Float64Array(FN/2+1);let n=0;for(let q=0;q+FN<=24000;q+=FH*2,n++){const a=new Float32Array(FN),b=new Float32Array(FN);for(let i=0;i<FN;i++){a[i]=d[0][q+i]*WIN[i];b[i]=d[1][q+i]*WIN[i]}fft(a,b);power(a,b,o);for(let i=0;i<o.length;i++)sum[i]+=o[i]}rows.push(sum.map(v=>v/n))}
+ const N=new Float64Array(FN/2+1);for(let k=0;k<N.length;k++){const v=rows.map(r=>r[k]).sort((x,y)=>x-y),h=Math.ceil(v.length/2);N[k]=v.slice(0,h).reduce((x,y)=>x+y,0)/h+1e-12}const out=N.map((v,k)=>(N[Math.max(0,k-1)]+2*v+N[Math.min(FN/2,k+1)])/4);NP.set(key,out);if(NP.size>200)NP.delete(NP.keys().next().value);return out}
+class Denoise{
+ constructor(src,N,s){this.src=src;this.N=N;this.al=1.5+s*3;this.fl=10**(-(6+s*22)/20);this.x=[new Float32Array(FN),new Float32Array(FN)];this.o=[new Float32Array(FN),new Float32Array(FN)];this.g=new Float32Array(FN/2+1).fill(this.fl);this.P=new Float64Array(FN/2+1);this.r=new Float32Array(FN/2+1);this.q=[];this.have=0;this.skip=FN-FH}
+ async hop(){const d=await this.src.pull(FH),a=new Float32Array(FN),b=new Float32Array(FN);for(let c=0;c<2;c++){this.x[c].copyWithin(0,FH);this.x[c].set(d[c],FN-FH)}for(let i=0;i<FN;i++){a[i]=this.x[0][i]*WIN[i];b[i]=this.x[1][i]*WIN[i]}
+  fft(a,b);power(a,b,this.P);const r=this.r,M2=FN/2;for(let k=0;k<=M2;k++)r[k]=Math.sqrt(Math.max(0,1-this.al*this.N[k]/(this.P[k]+1e-12)));
+  for(let k=0;k<=M2;k++){const v=Math.max(this.fl,(r[Math.max(0,k-1)]+r[k]*2+r[Math.min(M2,k+1)])/4),p=this.g[k];this.g[k]=v>p?p+(v-p)*.75:p+(v-p)*.3}
+  for(let k=0;k<FN;k++){const v=this.g[k<=M2?k:FN-k];a[k]*=v;b[k]*=v}fft(a,b,true);for(let i=0;i<FN;i++){const w=WIN[i]/(FN*2);this.o[0][i]+=a[i]*w;this.o[1][i]+=b[i]*w}
+  const out=[this.o[0].slice(0,FH),this.o[1].slice(0,FH)];for(const o of this.o){o.copyWithin(0,FH);o.fill(0,FN-FH)}if(this.skip){this.skip-=FH;return}this.q.push(out);this.have+=FH}
+ async pull(n){while(this.have<n)await this.hop();const o=[new Float32Array(n),new Float32Array(n)];let p=0;while(p<n){const h=this.q[0],k=Math.min(n-p,h[0].length);for(let c=0;c<2;c++){o[c].set(h[c].subarray(0,k),p);h[c]=h[c].subarray(k)}if(!h[0].length)this.q.shift();p+=k}this.have-=n;return o}
+ close(){this.src.close()}}
+async function clipSound(L,c,t0){const s=new ClipSound(L,(await input(c.media)).a,t0,c.speed);if(!c.denoise)return s;const N=await noiseProfile(L,c);return N?new Denoise(s,N,(c.dn??70)/100):s}
+let lis=null;
+async function listen(c,t,sec=5){if(lis){lis.stop();lis=null;return false}const L=await lib,s=await clipSound(L,c,t),n=Math.round(sec*SR),d=await s.pull(n);s.close();const a=new AudioContext({sampleRate:SR}),b=a.createBuffer(2,n,SR);b.copyToChannel(d[0],0);b.copyToChannel(d[1],1);const k=a.createBufferSource(),g=a.createGain();g.gain.value=Math.min(3,c.vol||1);k.buffer=b;k.connect(g).connect(a.destination);k.onended=()=>{a.close();if(lis==k)lis=null;k.done?.()};k.start();lis=k;return k}
+
+/* cut out the main subject of a photo; the model stays in this browser after the first time */
+let cutW=null;
+async function cutModel(say){let b=await idb("files","readonly",s=>s.get("model-isnet-1")).catch(()=>null);if(b)return b.arrayBuffer();const parts=[],total=90626341;let got=0;for(let i=0;i<3;i++){const r=await fetch(`ai/isnet-${i}.bin`);if(!r.ok)throw Error("ফাইল নামানো গেল না, ইন্টারনেট দেখে আবার টিপুন");const rd=r.body.getReader();for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;say("প্রথমবার নামছে: "+Math.floor(got/total*100)+"%")}}
+ if(got!=total)throw Error("পুরোটা নামেনি, আবার টিপুন");b=new Blob(parts);await idb("files","readwrite",s=>s.put(b,"model-isnet-1")).catch(()=>{});return b.arrayBuffer()}
+async function cutout(src,say){const ask=(m,t)=>new Promise((ok,no)=>{cutW.onmessage=e=>e.data.error?no(Error(e.data.error)):ok(e.data);cutW.onerror=e=>no(Error(e.message||"চালু হলো না"));cutW.postMessage(m,t)});
+ try{if(!cutW){const model=await cutModel(say);say("তৈরি হচ্ছে…");cutW=new Worker("ai/worker.js",{type:"module"});await ask({model},[model])}
+  say("ব্যাকগ্রাউন্ড চেনা হচ্ছে, একটু সময় লাগবে…");const c=document.createElement("canvas");c.width=c.height=1024;const g=c.getContext("2d",{willReadFrequently:true});g.imageSmoothingQuality="high";g.fillStyle="#fff";g.fillRect(0,0,1024,1024);g.drawImage(src,0,0,1024,1024);const px=g.getImageData(0,0,1024,1024).data,{mask}=await ask({px},[px.buffer]);g.putImageData(new ImageData(mask,1024,1024),0,0);return c}catch(e){cutW?.terminate();cutW=null;throw e}}
+
 class Mixer{
  constructor(L){this.L=L;this.pos=0;this.total=Math.round(TOT*SR);this.env=0;this.lim=1;this.C=P.clips.map((c,i)=>({c,i,s:Math.round(c.s*SR),n:Math.round(c.d*SR)})).filter(x=>M[x.c.media].hasAudio&&x.c.vol>0);
   const f=o=>({o,s:Math.round(o.start*SR),n:Math.round(Math.min(o.dur,TOT-o.start)*SR)});this.X=[...P.audio.filter(a=>a.vol>0&&M[a.media].hasAudio).map(f),...P.overlays.filter(o=>o.type=="video"&&o.vol>0&&M[o.media].hasAudio).map(f)].filter(x=>x.n>0)}
  gains(x,t){const{c,i}=x,pr=P.clips[i-1],nx=P.clips[i+1];let g=c.vol*Math.max(0,gain(c,t));if(pr?.t&&t<pr.td)g*=t/pr.td;else if(!(pr&&pr.media==c.media&&Math.abs(pr.out-c.in)<.002&&pr.speed==c.speed))g*=Math.min(1,t/.008);const e=c.d-t;if(c.t&&e<c.td)g*=Math.max(0,e/c.td);else if(!(nx&&nx.media==c.media&&Math.abs(nx.in-c.out)<.002&&nx.speed==c.speed))g*=Math.min(1,Math.max(0,e/.008));return g}
  async add(x,out,n,open,g){const a=Math.max(this.pos,x.s),b=Math.min(this.pos+n,x.s+x.n);if(b<=a){if(x.r&&this.pos>=x.s+x.n){x.r.close();x.r=null}return}x.r??=await open();const d=await x.r.pull(b-a),o=a-this.pos;for(let i=0;i<b-a;i+=64){const m=Math.min(64,b-a-i),g0=g((a+i-x.s)/SR),g1=g((a+i+m-x.s)/SR);for(let j=0;j<m;j++){const v=g0+(g1-g0)*j/m;out[0][o+i+j]+=d[0][i+j]*v;out[1][o+i+j]+=d[1][i+j]*v}}}
  async next(){const n=Math.min(SR/2,this.total-this.pos);if(n<=0)return null;const out=[new Float32Array(n),new Float32Array(n)];
-  for(const x of this.C)await this.add(x,out,n,async()=>new ClipSound(this.L,(await input(x.c.media)).a,x.c.in,x.c.speed),t=>this.gains(x,t));
+  for(const x of this.C)await this.add(x,out,n,()=>clipSound(this.L,x.c,x.c.in),t=>this.gains(x,t));
   let duck=null;if(this.X.some(x=>x.o.duck)){duck=new Float32Array(n);for(let i=0;i<n;i++){const v=Math.max(Math.abs(out[0][i]),Math.abs(out[1][i]));this.env=v>this.env?this.env+(v-this.env)*.002:this.env*.99995;duck[i]=1/(1+Math.max(0,this.env-.015)*22)}for(let i=0;i<n;i++)duck[i]=Math.max(.22,duck[i])}
   for(const x of this.X){const a=x.o,m=M[a.media],g=t=>a.vol*Math.max(0,Math.min(1,a.fi?t/a.fi:1,a.fo?(a.dur-t)/a.fo:1)),tmp=a.duck?[new Float32Array(n),new Float32Array(n)]:out;
    await this.add(x,tmp,n,async()=>a.loop?new Looper(this.L,(await input(a.media)).a,a.in,m.dur):new ClipSound(this.L,(await input(a.media)).a,a.in,1),g);if(a.duck)for(let i=0;i<n;i++){out[0][i]+=tmp[0][i]*duck[i];out[1][i]+=tmp[1][i]*duck[i]}}
@@ -111,7 +142,7 @@ async function exportVideo(target,X,job){
   for(let f=0;f<total;f++){if(job.cancel)throw Error("CANCEL");const t=f/fps;while(ap<=t+.6){const s=await mix.next();if(!s){ap=1e9;break}ap=s.timestamp+s.duration;await as.add(s);s.close()}
    const frames={},pips={};
    for(let i=0;i<P.clips.length;i++){const c=P.clips[i],k=f-F[i];if(k<0||k>=c.n){if(cl.has(c.id)&&k>=c.n){await cl.get(c.id).close();cl.delete(c.id)}continue}if(M[c.media].kind!="video")continue;
-    if(!cl.has(c.id)){const m=M[c.media],q=c.rot%180,mw=q?m.h:m.w,mh=q?m.w:m.h,z=(c.fit=="cover"?Math.max:Math.min)(W/mw,H/mh)*c.zoom,end=m.dur-.001;cl.set(c.id,new Frames(L,(await input(c.media)).v,(function*(){for(let j=k;j<c.n;j++)yield Math.min(c.in+j/fps*c.speed,end)})(),m.h*z))}
+    if(!cl.has(c.id)){const m=M[c.media],q=c.rot%180,mw=q?m.h:m.w,mh=q?m.w:m.h,z=(c.fit=="cover"?Math.max:Math.min)(W/mw,H/mh)*c.zoom,end=m.dur-.001,ke=c.kb&&c.kb!="none"?1+(c.kba??15)/100:1;cl.set(c.id,new Frames(L,(await input(c.media)).v,(function*(){for(let j=k;j<c.n;j++)yield Math.min(c.in+j/fps*c.speed,end)})(),m.h*z*ke))}
     frames[i]=await cl.get(c.id).next()}
    for(const o of P.overlays){if(o.type!="video")continue;const s=Math.ceil(o.start*fps-1e-6),n=Math.ceil((o.start+o.dur)*fps-1e-6)-s,k=f-s;if(k<0||k>=n){if(k>=n&&pp.has(o.id)){await pp.get(o.id).close();pp.delete(o.id)}continue}const m=M[o.media];if(!pp.has(o.id))pp.set(o.id,new Frames(L,(await input(o.media)).v,(function*(){for(let j=k;j<n;j++)yield Math.min(o.in+(s+j)/fps-o.start,m.dur-.001)})(),o.w*W*m.h/m.w));pips[o.id]=await pp.get(o.id).next()}
    SRC={clip:i=>frames[i],pip:o=>pips[o.id]};draw(g,W,H,t+1e-6,true);SRC=null;await vs.add(t,1/fps);
