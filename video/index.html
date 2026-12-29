@@ -62,11 +62,16 @@ dialog::backdrop{background:#0009}dialog h2{font-size:19px;margin:0 0 10px}
 .em button{font-size:22px;padding:2px 7px}
 body.drop{outline:4px dashed var(--yellow);outline-offset:-6px}
 @media(max-width:820px){#mid{width:100%;grid-template-columns:minmax(0,1fr)}#play{flex-wrap:wrap}html,body{overflow:auto;height:auto}#top{height:auto;flex-wrap:wrap}#top .sp{display:none}#vtop{flex-wrap:wrap}#pname{width:140px}.page{height:auto}.page.show{display:flex;flex-direction:column}#left{order:0;max-height:210px}#mid{order:1}#stage{height:44vh}#tools{order:2}#tl{order:3;height:220px;flex:none}#insp{order:4;overflow:visible}#phstage{height:56vh;order:0;flex:none}#phl,#phr{overflow:visible;order:1}}
+dialog.help{width:min(780px,95vw)}.help details{border-top:1px solid var(--edge);padding:8px 0}.help summary{cursor:pointer;font-weight:700;font-size:16px;padding:3px 0}
+.help .h{display:grid;grid-template-columns:190px 1fr auto;gap:4px 12px;align-items:start;padding:8px 0;border-top:1px solid #ffffff14}.help .h b{color:var(--yellow)}.help .h button{padding:3px 10px;font-size:13px}.help ol{margin:4px 0;padding-left:22px}
+.flash{outline:4px solid #fff!important;outline-offset:3px;animation:fl .5s 7 alternate}@keyframes fl{to{outline-color:var(--red)}}@media(prefers-reduced-motion:reduce){.flash{animation:none}}
+@media(max-width:820px){.help .h{grid-template-columns:1fr auto}.help .h span{grid-column:1/-1;grid-row:2}}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
 <div id="top">
  <button id="tabV" class="on">🎬 ভিডিও</button><button id="tabP">🖼 ফটো</button>
  <button id="undo" title="Ctrl+Z">↶ আগের অবস্থা</button><button id="redo" title="Ctrl+Y">↷ আবার</button>
+ <button id="help">❓ কীভাবে করব</button>
  <span class="sp"></span>
  <span id="vtop" class="row" style="margin:0"><span id="saved" class="fix"></span><input id="pname" type="text" aria-label="প্রজেক্টের নাম" title="প্রজেক্টের নাম"><button id="open" class="fix">খুলুন</button><button id="new" class="fix">নতুন</button><button id="export" class="main fix">ভিডিও সেভ করুন</button></span>
  <span id="ptop" class="row" style="margin:0;display:none"><button id="phopen" class="fix">ফটো খুলুন</button><button id="phsave" class="main fix">ফটো সেভ করুন</button></span>
@@ -474,6 +479,62 @@ const PH=(()=>{const c=$("#phcv"),g=c.getContext("2d");let base=null,adj,layers=
  $("#phopen").onclick=$("#phopen2").onclick=()=>$("#phf").click();$("#phf").onchange=e=>{if(e.target.files[0])o.open(e.target.files[0]);e.target.value=""};
  $("#phlogo").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const i=new Image(),k=uid();i.src=URL.createObjectURL(f);try{await i.decode()}catch(x){return toast("ছবি খোলা গেল না")}limg[k]=i;add({id:uid(),type:"image",src:k,x:.8,y:.2,w:.25,rot:0,opacity:1})};
  new ResizeObserver(()=>mode=="photo"&&draw()).observe($("#phstage"));panel();return o})();
+
+/* ---------- help inside the app ---------- */
+const HELP=[
+["শুরু থেকে শেষ, ৪ ধাপে",[
+ ["১. ভিডিও আনুন","#pick","ফাইল বাছুন। ভিডিওটা নিচের ফিতায় বসে যাবে। আসল ফাইলে কোনো বদল হয় না।"],
+ ["২. কাজের জায়গা বাছুন","#tl","নিচের ফিতায় টিপলে হলুদ দাগ সেখানে যায়। যে টুকরোটা টিপবেন, তার সেটিং ডান দিকে আসবে।"],
+ ["৩. কাটুন, গান-লেখা বসান","#split","কোনটা দিয়ে কী হয়, নিচের ভাগগুলোয় লেখা আছে।"],
+ ["৪. ভিডিও সেভ করুন","#export","কত স্পষ্ট হবে বেছে “সেভ শুরু” টিপুন। শেষ না হওয়া পর্যন্ত জানলা বন্ধ করবেন না। শুধু কাটাকাটি করলে “তাড়াতাড়ি সেভ” দেখাবে।"]]],
+["কাটা ও বাদ দেওয়া",[
+ ["✂ এখানে কাটুন","#split","হলুদ দাগের জায়গায় ভিডিও দু টুকরো হয়। কিছু মোছে না।"],
+ ["🗑 মুছুন","#del","ফিতায় যে টুকরোটা টিপে বেছেছেন, সেটা মুছে যায়।"],
+ ["বাদের শুরু, বাদের শেষ","#ma","হলুদ দাগ খারাপ অংশের শুরুতে রেখে “বাদের শুরু”, শেষে রেখে “বাদের শেষ” টিপুন।"],
+ ["মাঝেরটা বাদ দিন","#mc","ওই দুই দাগের মাঝের অংশটা উড়ে যায়, দুপাশ জুড়ে যায়। যেমন ১০ থেকে ২৫ সেকেন্ড বাদ।"],
+ ["নীরব অংশ বাদ","#sil","যেখানে কেউ কথা বলছে না, সেই জায়গাগুলো একসঙ্গে বাদ যায়। কত কমবে আগে দেখায়।"]]],
+["ভিডিও ও ছবি জোড়া",[
+ ["＋ শেষে ভিডিও জুড়ুন","#join","একটার পরে আরেকটা ভিডিও। একসঙ্গে কয়েকটা বাছা যায়। আগে-পরে করতে ফিতায় ধরে টানুন।"],
+ ["▣ ভিডিওর উপর ভিডিও","#over","একটা চলার মধ্যেই আরেকটা ছোট হয়ে চলবে। ডান দিকে “দুটো পাশাপাশি রাখুন” টিপলে সমান ভাগ হবে।"],
+ ["🖼 মাঝে ছবি বসান","#midb","দুটো ভিডিওর মাঝে এক বা বেশি ছবি। কোথায় বসবে আর কত সেকেন্ড থাকবে, জিজ্ঞেস করবে।"]]],
+["গান ও কথা",[
+ ["♪ গান বসান","#musb","গানের ফাইল বাছুন, ভিডিওর শুরু থেকে বসবে। ফিতার গোলাপি দাগ টিপে ডান দিকে আওয়াজ ঠিক করুন।"],
+ ["🎙 গলা রেকর্ড","#rec","হলুদ দাগ থেকে শুরু হয়। ভিডিও দেখে কথা বলুন, শেষে ওই বোতামই আবার টিপুন। হেডফোন লাগালে ভালো।"],
+ ["ভিডিওর আওয়াজ বন্ধ",null,"ফিতায় ভিডিওটা টিপুন, ডান দিকে “আওয়াজ” ০ করুন।"],
+ ["ফ্যানের শব্দ কমানো",null,"ফিতায় ভিডিওটা টিপুন, ডান দিকে “পিছনের একটানা শব্দ কমান”-এ টিক দিন।"]]],
+["লেখা, নকশা ও ঝাপসা",[
+ ["লেখা","[data-add=text]","ভিডিওর উপর লেখা। বাংলা টাইপ না করে ডান দিকে “বলে লিখুন” টিপে মুখে বললেও হয় (ইন্টারনেট লাগে)।"],
+ ["তীর, বাক্স, গোল","[data-add=arrow]","কিছু দেখিয়ে দিতে। ধরে টানলে সরে, হলুদ কোণ টানলে বড়-ছোট হয়।"],
+ ["স্টিকার","#stk","ছোট ছোট চিহ্ন, টিপলেই বসে।"],
+ ["মুখ / নম্বর ঝাপসা","[data-add=blur]","কারও মুখ বা ফোন নম্বর ঢাকতে। মুখ নড়লে ডান দিকে “জিনিসটা নড়ছে”-তে টিক দিন। পাঠানোর আগে সেভ করা ভিডিও পুরোটা দেখে নিন।"],
+ ["শুরুর পাতা","[data-card=start]","ভিডিওর আগে স্কুল বা অনুষ্ঠানের নাম লেখা একটা পাতা।"],
+ ["নামের পট্টি","[data-card=name]","নিচের কোণে নাম আর পরিচয়।"],
+ ["শেষের পাতা","[data-card=end]","শেষে “ধন্যবাদ” লেখা পাতা।"],
+ ["সাবটাইটেল ফাইল (.srt)","#srt","আগে থেকে তৈরি সাবটাইটেল থাকলে বসায়।"],
+ ["কত সেকেন্ড থাকবে",null,"লেখা, তীর বা ঝাপসা ফিতায় আলাদা দাগ হয়ে থাকে। সেটা একবার টিপে তার ধার টেনে লম্বা-ছোট করুন।"]]],
+["ভিডিও টিপলে ডান দিকে যা আসে",[
+ ["স্পিড",null,"ধীরে বা জোরে চালানো।"],
+ ["পর্দা ভরে দিন, পাশে ঝাপসা ছবি",null,"“ধরন”-এ আছে। দুপাশে কালো ফাঁকা থাকলে এটা দিয়ে ভরে।"],
+ ["আলো, কনট্রাস্ট, ফিল্টার",null,"ভিডিও অন্ধকার হলে “আলো” বাড়ান।"],
+ ["ধীরে নড়াচড়া",null,"স্থির ছবি ধীরে কাছে বা দূরে যায়।"],
+ ["পরের ক্লিপে যাওয়া",null,"একটা থেকে আরেকটায় মিলিয়ে যাওয়া। পরপর দুটো ক্লিপ থাকলে তবেই দেখায়।"]]],
+["ফটো",[
+ ["ফটো খুলুন","P#phopen","কম্পিউটার থেকে একটা ফটো আনুন, তাহলে বাঁ দিকে বোতামগুলো আসবে।"],
+ ["কেটে নেওয়া","P=ইচ্ছেমতো","মাপ বেছে হলুদ কোণ টানুন, তারপর “কেটে নিন”।"],
+ ["ব্যাকগ্রাউন্ড মোছা","P=🪄 যেকোনো ব্যাকগ্রাউন্ড মুছুন","মানুষ রেখে পিছনটা মোছে। প্রথমবার ১০৫ MB নামবে। তারপর রং বেছে “পিছনে এই রং দিন”।"],
+ ["ঝাপসা তুলি","P=ঝাপসা তুলি","মুখ বা নম্বরের উপর মাউস ঘষলে ঝাপসা হয়।"],
+ ["পাসপোর্ট ছবির পাতা","P=পাতা সেভ","একটা পাতায় ৮টা বা যত চান। “প্রিন্ট” টিপে সোজা ছাপাও যায়।"],
+ ["ফটো সেভ করুন","P#phsave","ফর্মের জন্য KB বেঁধে দেওয়া যায়, যেমন ৫০ KB।"]]],
+["ভুল হলে বা আটকে গেলে",[
+ ["↶ আগের অবস্থা","#undo","শেষ কাজটা ফিরিয়ে নেয়। বারবার টিপলে আরও পিছনে যায়।"],
+ ["খুলুন","#open","আগের কোনো অসমাপ্ত কাজ আবার খোলে। কাজ নিজে থেকেই জমা থাকে।"],
+ ["নতুন","#new","ফাঁকা পাতা থেকে নতুন ভিডিও শুরু। আগেরটা জমা থাকে।"],
+ ["পুরোটা দেখান","#fit","ফিতা ছোট-বড় হয়ে হারিয়ে গেলে পুরো ভিডিওটা আবার এক পর্দায় আনে।"],
+ ["ফাইল আবার আনতে বললে","#pick","ভিডিওটা অন্য ফোল্ডারে সরালে এমন হয়। সেই ফাইলটাই আবার আনুন, নিজে জায়গায় বসে যাবে।"],
+ ["HEVC ভিডিও না খুললে",null,"ফোনের ক্যামেরার সেটিংয়ে ভিডিওর ধরন H.264 করে তুলুন।"]]]];
+function showMe(q){const ph=q[0]=="P";if(ph)q=q.slice(1);tab(ph?"photo":"video");$("#dlg").close();const e=q[0]=="="?$$("#phl button").find(b=>b.textContent==q.slice(1)):$(q);if(!e)return toast("আগে উপরে ডান দিকে “ফটো খুলুন” টিপে একটা ফটো আনুন, তখন এই বোতামটা আসবে।",6000);e.scrollIntoView({block:"center"});e.classList.add("flash");setTimeout(()=>e.classList.remove("flash"),3600)}
+$("#help").onclick=()=>{setPlay(false);const d=$("#dlg");d.className="help";d.addEventListener("close",()=>d.className="",{once:true});d.replaceChildren(el("div",{className:"row"},el("h2",{textContent:"কীভাবে করব",style:"margin:0"}),el("button",{className:"fix",textContent:"✕ বন্ধ",onclick:()=>d.close()})),el("p",{className:"note",textContent:"যে ভাগটা লাগবে সেটা টিপে খুলুন। “দেখান” টিপলে বোতামটা কোথায় আছে জ্বলে উঠবে।"}),
+ ...HELP.map(([t,L],i)=>el("details",{open:i==0},el("summary",{textContent:t}),...L.map(([n,q,x])=>el("div",{className:"h"},el("b",{textContent:n}),el("span",{textContent:x}),q?btn("দেখান",()=>showMe(q)):el("i"))))));d.showModal();d.scrollTop=0};
 
 /* ---------- start ---------- */
 P=blank();$("#pname").value=P.name;layout();ui();bin();undoBtns();requestAnimationFrame(loop);
